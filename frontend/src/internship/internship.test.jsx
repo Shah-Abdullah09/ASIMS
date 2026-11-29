@@ -78,7 +78,7 @@ test('a student starts a request, adds the company and submits it to the DIC', a
     start_date: '2026-12-01', duration_weeks: 8, mode: 'on_site' })
   expect(calls.some((c) => c.method === 'POST' && c.url.includes('/9/submit/'))).toBe(true)
   expect(await screen.findByRole('heading', { name: 'Internship INT-2026-0009' })).toBeInTheDocument()
-})
+}, 15_000) // types into many fields, which takes a few seconds
 
 test('a returned request shows why and is submitted again with a note', async () => {
   const returned = { ...DRAFT, status: 'returned', semester: 7, company: 3, company_detail: COMPANY,
@@ -170,10 +170,11 @@ test('the DIC assigns a Faculty Supervisor once the letter is issued', async () 
   renderAt('/internships/review/9')
   const panel = await screen.findByRole('form', { name: 'Faculty Supervisor' }, { timeout: 4000 })
   expect(screen.getByRole('form', { name: 'Decision' })).toHaveTextContent('You have no action at this stage.')
-  await userEvent.selectOptions(await within(panel).findByLabelText('Faculty Supervisor'), '30')
+  await within(panel).findByRole('option', { name: 'Dr Amna (amna@au.edu.pk)' }) // the list loads after the panel
+  await userEvent.selectOptions(within(panel).getByLabelText('Faculty Supervisor'), '30')
   await userEvent.click(within(panel).getByRole('button', { name: 'Assign supervisor' }))
   expect(calls.find((c) => c.method === 'POST').body).toEqual({ supervisor: 30 })
-  expect(await screen.findByText('Dr Amna (amna@au.edu.pk)')).toBeInTheDocument()
+  expect(await screen.findByText('Dr Amna (amna@au.edu.pk)', { selector: 'p' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Change supervisor' })).toBeDisabled()
   expect(screen.queryByRole('form', { name: 'Signed recommendation letter' })).not.toBeInTheDocument() // Placement only
 })

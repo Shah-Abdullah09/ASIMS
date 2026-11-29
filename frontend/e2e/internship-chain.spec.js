@@ -84,7 +84,8 @@ test('an internship request goes from the student to a Faculty Supervisor', asyn
   const supervisor = page.getByRole('form', { name: 'Faculty Supervisor' })
   await supervisor.getByLabel('Faculty Supervisor').selectOption({ label: 'Dr Amna Supervisor (supervisor@e2e.test)' })
   await supervisor.getByRole('button', { name: 'Assign supervisor' }).click()
-  await expect(supervisor.getByText('Dr Amna Supervisor (supervisor@e2e.test)', { exact: true })).toBeVisible()
+  // the name is also in the list of options, so look at the panel's text
+  await expect(supervisor.locator('p').filter({ hasText: 'Dr Amna Supervisor (supervisor@e2e.test)' })).toBeVisible()
   await shot(page, 'dic-supervisor-assigned')
 
   // ---------- 6. The student sees the letter and the supervisor; the supervisor is told ----------

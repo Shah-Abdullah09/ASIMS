@@ -1,0 +1,103 @@
+// The internship request chain in a real browser, one role after another, with a numbered screenshot of every
+// screen in e2e/screenshots/internship/. The seed (seed_e2e) gives the student Ali Khan, enrolled in BS Computer
+// Science, a DIC and a Faculty Supervisor of Computer Science; the request is made from scratch here.
+import { expect, test } from '@playwright/test'
+import { act, login, screenshots } from './helpers.js'
+
+const SCAN = { name: 'signed-recommendation.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') }
+const REQUEST = /INT-\d{4}-0001/
+const shot = screenshots('internship/')
+
+async function openRequest(page) {
+  await page.getByRole('link', { name: 'Internship requests' }).click()
+  await page.getByRole('link', { name: REQUEST }).click()
+  await expect(page.getByRole('heading', { name: 'Ali Khan', level: 1 })).toBeVisible()
+}
+
+test('an internship request goes from the student to a Faculty Supervisor', async ({ page }) => {
+  // ---------- 1. The student fills in the request, adds the company and submits it ----------
+  await login(page, 'student@e2e.test')
+  await page.getByRole('link', { name: 'Internship', exact: true }).click()
+  await page.getByRole('button', { name: 'Start an internship request' }).click()
+  const form = page.getByRole('form', { name: 'Internship request' })
+  await expect(form.getByLabel(/^Program/)).toHaveValue(/\d+/) // prefilled from the profile
+  await form.getByLabel(/^Semester/).fill('7')
+  await form.getByLabel(/^Starting date/).fill('2027-01-04')
+  await form.getByLabel(/^Expected duration/).fill('8')
+  await form.getByLabel(/^Mode/).selectOption({ label: 'On-site' })
+  await form.getByLabel('Search companies').fill('Systems')
+  await form.getByRole('button', { name: 'Search' }).click()
+  await expect(form.getByText('No company found.')).toBeVisible()
+  await form.getByRole('button', { name: /Add a new company/ }).click()
+  await form.getByLabel(/^Company name/).fill('Systems Ltd')
+  await form.getByLabel(/^Phone/).fill('042-111-797-836')
+  await form.getByLabel(/^Contact person/).fill('Ms Hina Ahmed')
+  await form.getByLabel(/^Address/).fill('Software Technology Park\nFerozepur Road, Lahore')
+  await shot(page, 'student-request-form')
+  await form.getByRole('button', { name: 'Add company' }).click()
+  await expect(form.getByRole('button', { name: 'Choose another company' })).toBeVisible()
+  await form.getByRole('button', { name: 'Submit to DIC' }).click()
+  await expect(page.getByRole('heading', { name: REQUEST })).toBeVisible()
+  await shot(page, 'student-submitted')
+
+  // ---------- 2. The DIC returns it for a correction ----------
+  await login(page, 'dic.cs@e2e.test')
+  await shot(page, 'dic-dashboard')
+  await page.getByRole('link', { name: 'Internship requests' }).click()
+  await shot(page, 'dic-queue')
+  await page.getByRole('link', { name: REQUEST }).click()
+  await shot(page, 'dic-request')
+  await act(page, 'Return to student', { remarks: 'The internship starts a week later, on 11 January.' })
+  await expect(page.getByRole('status')).toContainText('Returned to student')
+
+  // ---------- 3. The student corrects the date and submits again ----------
+  await login(page, 'student@e2e.test')
+  await page.getByRole('link', { name: 'Internship', exact: true }).click()
+  await page.getByRole('link', { name: 'Make corrections' }).click()
+  await expect(page.getByText(/starts a week later/)).toBeVisible()
+  await shot(page, 'student-returned')
+  await form.getByLabel(/^Starting date/).fill('2027-01-11')
+  await form.getByLabel(/What did you change/).fill('Start date corrected to 11 January.')
+  await form.getByRole('button', { name: 'Submit to DIC again' }).click()
+  await expect(page.getByText('Submitted to DIC', { exact: true })).toBeVisible()
+
+  // ---------- 4. The DIC forwards it; the Placement Office approves and records the signed letter ----------
+  await login(page, 'dic.cs@e2e.test')
+  await openRequest(page)
+  await act(page, 'Forward to Placement Office')
+  await expect(page.getByRole('status')).toContainText('Pending Placement approval')
+
+  await login(page, 'placement@e2e.test')
+  await openRequest(page)
+  await shot(page, 'placement-request')
+  await act(page, 'Approve', { remarks: 'Approved: Systems Ltd is a registered software house.' })
+  const letter = page.getByRole('region', { name: 'Recommendation letter' })
+  await expect(letter).toContainText(/ASIMS\/IRL\/INT-\d{4}-0001/)
+  await letter.getByLabel(/Scan of the signed letter/).setInputFiles(SCAN)
+  await letter.getByRole('button', { name: 'Record signed letter' }).click()
+  await expect(letter.getByRole('button', { name: 'Open signed scan' })).toBeVisible()
+  await shot(page, 'placement-letter-signed')
+
+  // ---------- 5. The DIC assigns the Faculty Supervisor ----------
+  await login(page, 'dic.cs@e2e.test')
+  await openRequest(page)
+  const supervisor = page.getByRole('form', { name: 'Faculty Supervisor' })
+  await supervisor.getByLabel('Faculty Supervisor').selectOption({ label: 'Dr Amna Supervisor (supervisor@e2e.test)' })
+  await supervisor.getByRole('button', { name: 'Assign supervisor' }).click()
+  await expect(supervisor.getByText('Dr Amna Supervisor (supervisor@e2e.test)', { exact: true })).toBeVisible()
+  await shot(page, 'dic-supervisor-assigned')
+
+  // ---------- 6. The student sees the letter and the supervisor; the supervisor is told ----------
+  await login(page, 'student@e2e.test')
+  await page.getByRole('link', { name: 'Internship', exact: true }).click()
+  await page.getByRole('link', { name: 'View status' }).click()
+  await expect(page.getByText('Supervisor assigned', { exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Download signed letter' })).toBeVisible()
+  await expect(page.getByText(/Dr Amna Supervisor \(supervisor@e2e.test\)/)).toBeVisible()
+  await shot(page, 'student-status')
+
+  await login(page, 'supervisor@e2e.test')
+  await page.goto('/notifications')
+  await expect(page.getByText('You are the Faculty Supervisor of Ali Khan')).toBeVisible()
+  await shot(page, 'supervisor-notification')
+})

@@ -18,9 +18,11 @@ from apps.accounts.models import Role
 from apps.accounts.permissions import has_role
 from apps.audit.log import record
 from apps.audit.models import AuditAction
+from apps.documents.paths import stored_name
+from apps.documents.serializers import SignedLetterSerializer
 from apps.documents.validation import inspect_upload
-from apps.documents.views import private_file
-from apps.workflow.engine import WorkflowError
+from apps.documents.views import letter_response, private_file
+from apps.workflow.views import run_action
 
 from .access import PLACEMENT, STAFF_ROLES, can_open, visible_cases
 from .checklist import build_checklist, max_files
@@ -37,11 +39,11 @@ from .serializers import (SECTIONS, ActionSerializer, ApplicationCreateSerialize
                           DocumentUploadSerializer, FeeAdjustmentSerializer, FlagCreateSerializer,
                           ForwardAllSerializer, InterviewSerializer,
                           ReceiveSerializer, ReviewListSerializer,
-                          SectionFlagSerializer, SignedLetterSerializer, StaffApplicationDetailSerializer,
+                          SectionFlagSerializer, StaffApplicationDetailSerializer,
                           scan_upload_allowed)
 from .submission import readiness
 from .verification import section_unlocked, slot_unlocked
-from .workflow import perform
+from .workflow import RUNNER
 
 DETAIL_PREFETCH = ['household_members', 'studying_members', 'parents', 'earning_members', 'asset_income',
                    'utility_months', 'vehicles', 'land_holdings', 'asset_worth', 'education_records',
@@ -60,19 +62,6 @@ class StageConflict(APIException):
     status_code = status.HTTP_409_CONFLICT
     default_detail = 'This case is no longer at Placement verification. Reload the page.'
     default_code = 'stage_conflict'
-
-WORKFLOW_ERROR_STATUS = {'unknown_action': status.HTTP_400_BAD_REQUEST, 'forbidden': status.HTTP_403_FORBIDDEN,
-                         'stage_conflict': status.HTTP_409_CONFLICT}
-
-
-def run_action(app_id, action, user, request, **data):
-    """Run a workflow action; returns an error Response, or None when it succeeded."""
-    try:
-        perform(app_id, action, user, request=request, **data)
-    except WorkflowError as exc:
-        return Response({'detail': exc.message, 'code': exc.code}, status=WORKFLOW_ERROR_STATUS[exc.code])
-    return None
-
 
 class OpenCycleListView(ListAPIView):
     """Scholarship cycles a student can apply to today."""
@@ -120,11 +109,6 @@ class AllCycleListView(ListAPIView):
     serializer_class = CycleSerializer
     pagination_class = None
     queryset = ScholarshipCycle.objects.all()
-
-
-def stored_name(ext):
-    """A name for storage; the upload path replaces it with a random one but keeps this extension."""
-    return f'upload.{ext}'
 
 
 class StudentApplicationViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin,
@@ -250,7 +234,7 @@ class StudentApplicationViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, 
                             status=status.HTTP_400_BAD_REQUEST)
         with transaction.atomic():
             sync_declarations(app)
-            if error := run_action(app.pk, 'submit', request.user, request, remarks='Submitted by the student.'):
+            if error := run_action(RUNNER, app.pk, 'submit', request.user, request, remarks='Submitted by the student.'):
                 transaction.set_rollback(True)
                 return error
         app = self._fresh(app)
@@ -271,7 +255,7 @@ class StudentApplicationViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, 
         remarks = str(request.data.get('remarks', '')).strip()[:2000] or 'Resubmitted by the student.'
         with transaction.atomic():
             sync_declarations(app)
-            if error := run_action(app.pk, 'resubmit', request.user, request, remarks=remarks):
+            if error := run_action(RUNNER, app.pk, 'resubmit', request.user, request, remarks=remarks):
                 transaction.set_rollback(True)
                 return error
         return Response(ApplicationDetailSerializer(self._fresh(app)).data)
@@ -378,12 +362,7 @@ class AwardLetterDownloadView(APIView):
         if not can_open(request.user, letter.application):
             raise NotFound()
         generated = request.query_params.get('version') == 'generated' and request.user.role != Role.STUDENT
-        if letter.signed_scan and not generated:
-            name = f'award-letter-signed-{letter.application_id}{letter.signed_scan.name[-4:]}'
-            file, content_type = letter.signed_scan, letter.signed_scan_content_type
-        else:
-            name, file, content_type = f'award-letter-{letter.application_id}.pdf', letter.pdf, 'application/pdf'
-        return private_file(file, content_type, name)
+        return letter_response(letter, f'award-letter-{letter.application_id}', generated)
 
 
 class DeclarationScanDownloadView(APIView):
@@ -486,7 +465,7 @@ class StaffApplicationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, 
         serializer = ActionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        if error := run_action(app.pk, data['action'], request.user, request, remarks=data['remarks'],
+        if error := run_action(RUNNER, app.pk, data['action'], request.user, request, remarks=data['remarks'],
                                 percentage=data['percentage']):
             return error
         detail = self.get_queryset().filter(pk=app.pk).first()
@@ -595,7 +574,7 @@ class StaffApplicationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, 
             waiting = waiting.filter(cycle=cycle)
         forwarded, skipped = [], []
         for app_id in waiting.order_by('submitted_at', 'pk').values_list('pk', flat=True):
-            error = run_action(app_id, 'forward', request.user, request, remarks='Forwarded with all shortlisted cases.')
+            error = run_action(RUNNER, app_id, 'forward', request.user, request, remarks='Forwarded with all shortlisted cases.')
             (skipped if error else forwarded).append(app_id)
         return Response({'forwarded': forwarded, 'skipped': skipped})
 
@@ -614,29 +593,14 @@ class StaffApplicationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, 
             raise ValidationError({'detail': 'There is no award letter yet; it is generated when the VC approves.'})
         serializer = SignedLetterSerializer(data=request.data, context={'letter': letter})
         serializer.is_valid(raise_exception=True)
-        newly_issued = letter.signed_issued_on is None
-        letter.signed_issued_on = serializer.validated_data['signed_issued_on']
-        letter.signed_marked_by = request.user
-        old = None
-        if upload := serializer.validated_data.get('file'):
-            try:
-                content_type, ext = inspect_upload(upload)
-            except ValidationError as exc:
-                raise ValidationError({'file': exc.detail})
-            old = (letter.signed_scan.storage, letter.signed_scan.name) if letter.signed_scan else None
-            letter.signed_scan_original_name = upload.name[:255]
-            upload.name = stored_name(ext)
-            letter.signed_scan = upload
-            letter.signed_scan_content_type, letter.signed_scan_size = content_type, upload.size
-            letter.signed_scan_uploaded_at = timezone.now()
+        upload = serializer.validated_data.get('file')
         with transaction.atomic():
-            letter.save()
+            first = letter.record_signed_copy(serializer.validated_data['signed_issued_on'], request.user, upload,
+                                              getattr(serializer, 'scan_type', None))
             record(AuditAction.SIGNED_LETTER_ISSUED, request=request, target=letter, application=app.pk,
                    signed_issued_on=str(letter.signed_issued_on), scan=bool(upload))
-            if newly_issued or upload:
+            if first or upload:
                 signed_letter_ready(app)
-            if old:
-                transaction.on_commit(lambda: old[0].delete(old[1]))
         detail = self.get_queryset().get(pk=app.pk)
         return Response(self.get_serializer(detail).data)
 
@@ -668,7 +632,7 @@ class StaffApplicationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, 
                    semester_fee=adj.semester_fee, percentage=adj.percentage,
                    scholarship_amount=adj.scholarship_amount, fee_payable=adj.fee_payable,
                    voucher_number=adj.voucher_number)
-            if error := run_action(app.pk, 'record_fee_adjustment', request.user, request,
+            if error := run_action(RUNNER, app.pk, 'record_fee_adjustment', request.user, request,
                                    remarks=data['remarks'] or f'Fee adjusted, voucher {adj.voucher_number}.'):
                 transaction.set_rollback(True)
                 return error

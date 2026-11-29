@@ -1,0 +1,219 @@
+from django.db import transaction
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
+from rest_framework import mixins, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.generics import ListAPIView
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.accounts.models import PLACEMENT_ROLES, Role, User
+from apps.accounts.permissions import has_role
+from apps.audit.log import record
+from apps.audit.models import AuditAction
+from apps.documents.serializers import SignedLetterSerializer
+from apps.documents.views import letter_response
+from apps.workflow.engine import WorkflowError
+from apps.workflow.serializers import ActionSerializer
+from apps.workflow.views import run_action, workflow_error
+
+from .access import STAFF_ROLES, can_open, visible_internships
+from .alerts import signed_letter_ready
+from .choices import InternshipStatus
+from .letters import issue_recommendation_letter
+from .models import Company, Internship, RecommendationLetter
+from .serializers import (AssignSupervisorSerializer, CompanySerializer, InternshipSerializer,
+                          StaffInternshipListSerializer, StaffInternshipSerializer, SubmitSerializer,
+                          SupervisorSerializer)
+from .workflow import RUNNER, assign_supervisor
+
+EDITABLE = (InternshipStatus.DRAFT, InternshipStatus.RETURNED)
+
+
+class StudentInternshipViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin,
+                               mixins.UpdateModelMixin, viewsets.GenericViewSet):
+    """A student's own internship requests. Other students' requests are invisible (404)."""
+
+    queryset = Internship.objects.none()  # for the API schema; get_queryset limits it to the student
+    permission_classes = [has_role(Role.STUDENT)]
+    serializer_class = InternshipSerializer
+    http_method_names = ['get', 'post', 'patch', 'head', 'options']
+
+    def get_queryset(self):
+        return (Internship.objects.filter(student=self.request.user)
+                .select_related('program', 'company', 'supervisor', 'letter')
+                .prefetch_related('status_history__changed_by'))
+
+    def perform_create(self, serializer):
+        internship = serializer.save()
+        record(AuditAction.INTERNSHIP_CREATED, request=self.request, target=internship)
+
+    def perform_update(self, serializer):
+        if serializer.instance.status not in EDITABLE:
+            raise ValidationError({'detail': 'This request has been submitted and can no longer be changed.'})
+        serializer.save()
+        record(AuditAction.INTERNSHIP_SAVED, request=self.request, target=serializer.instance,
+               fields=sorted(serializer.validated_data))
+
+    @action(detail=True, methods=['post'])
+    def submit(self, request, pk=None):
+        """Send the request to the DIC: the first time, or again after it was returned."""
+        internship = self.get_object()
+        serializer = SubmitSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        step = 'resubmit' if internship.status == InternshipStatus.RETURNED else 'submit'
+        if error := run_action(RUNNER, internship.pk, step, request.user, request,
+                               remarks=serializer.validated_data['remarks']):
+            return error
+        return Response(self.get_serializer(self.get_object()).data)
+
+
+class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+    """Staff work on submitted requests; each role sees what access.visible_internships gives it.
+    Query parameters: status, search (student name, email or Registration ID, or company)."""
+
+    queryset = Internship.objects.none()  # for the API schema; get_queryset applies access.visible_internships
+    permission_classes = [has_role(*STAFF_ROLES)]
+
+    def get_serializer_class(self):
+        return StaffInternshipListSerializer if self.action == 'list' else StaffInternshipSerializer
+
+    def get_queryset(self):
+        qs = visible_internships(self.request.user).select_related('student__department', 'company', 'program',
+                                                                   'supervisor', 'letter')
+        if self.action != 'list':
+            return qs.prefetch_related('status_history__changed_by')
+        params = self.request.query_params
+        if params.get('status'):
+            qs = qs.filter(status=params['status'])
+        if search := params.get('search', '').strip():
+            qs = qs.filter(Q(student__full_name__icontains=search) | Q(student__email__icontains=search)
+                           | Q(student__registration_id__icontains=search) | Q(company__name__icontains=search))
+        return qs.order_by('-submitted_at', 'pk')
+
+    @action(detail=True, methods=['post'], url_path='actions')
+    def take_action(self, request, pk=None):
+        """Move the request along the chain: {action, remarks}. The detail lists the actions open to the current
+        user in `available_actions`. Every action is recorded."""
+        internship = self.get_object()
+        serializer = ActionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if error := run_action(RUNNER, internship.pk, serializer.validated_data['action'], request.user, request,
+                               remarks=serializer.validated_data['remarks']):
+            return error
+        return Response(self.get_serializer(self.get_object()).data)
+
+    @action(detail=True, methods=['post'], url_path='supervisor')
+    def supervisor(self, request, pk=None):
+        """The DIC assigns the Faculty Supervisor ({supervisor}), or changes them later."""
+        internship = self.get_object()
+        serializer = AssignSupervisorSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            assign_supervisor(internship.pk, serializer.validated_data['supervisor'], request.user, request)
+        except WorkflowError as exc:
+            return workflow_error(exc)
+        return Response(self.get_serializer(self.get_object()).data)
+
+
+    # ---------- recommendation letter ----------
+
+    def _letter(self):
+        if self.request.user.role not in PLACEMENT_ROLES:
+            raise PermissionDenied('Only the Placement Office handles the recommendation letter.')
+        letter = getattr(self.get_object(), 'letter', None)
+        if letter is None:
+            raise ValidationError({'detail': 'There is no letter yet; it is generated when the request is approved.'})
+        return letter
+
+    @action(detail=True, methods=['post'], url_path='letter/signed',
+            parser_classes=[MultiPartParser, FormParser, JSONParser])
+    def signed_letter(self, request, pk=None):
+        """Placement records the date the signed letter was issued (collected by the student), optionally with its
+        scan. A new scan replaces the previous one."""
+        letter = self._letter()
+        serializer = SignedLetterSerializer(data=request.data, context={'letter': letter})
+        serializer.is_valid(raise_exception=True)
+        upload = serializer.validated_data.get('file')
+        with transaction.atomic():
+            first = letter.record_signed_copy(serializer.validated_data['signed_issued_on'], request.user, upload,
+                                              getattr(serializer, 'scan_type', None))
+            record(AuditAction.SIGNED_RECOMMENDATION_ISSUED, request=request, target=letter,
+                   internship=letter.internship_id, signed_issued_on=str(letter.signed_issued_on), scan=bool(upload))
+            if first:
+                signed_letter_ready(letter.internship)
+        return Response(self.get_serializer(self.get_object()).data)
+
+    @action(detail=True, methods=['post'], url_path='letter/regenerate')
+    def regenerate_letter(self, request, pk=None):
+        """Placement generates the letter again after correcting a detail, e.g. the company address; only before
+        the signed copy is issued."""
+        letter = self._letter()
+        if letter.signed_issued_on:
+            raise ValidationError({'detail': 'The signed letter has already been issued.'})
+        letter = issue_recommendation_letter(letter.internship)
+        record(AuditAction.RECOMMENDATION_LETTER_GENERATED, request=request, target=letter,
+               internship=letter.internship_id, reference=letter.reference, regenerated=True)
+        return Response(self.get_serializer(self.get_object()).data)
+
+
+class LetterDownloadView(APIView):
+    """The recommendation letter for its student or staff who can open the request: the signed scan once uploaded,
+    otherwise the PDF; staff can still ask for the generated one (?version=generated)."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={(200, '*/*'): OpenApiTypes.BINARY})
+    def get(self, request, internship_id):
+        letter = get_object_or_404(RecommendationLetter.objects.select_related('internship'),
+                                   internship_id=internship_id)
+        if not can_open(request.user, letter.internship):
+            raise NotFound()  # do not reveal that the letter exists
+        generated = request.query_params.get('version') == 'generated' and request.user.role != Role.STUDENT
+        return letter_response(letter, f'recommendation-letter-{internship_id}', generated)
+
+
+class SupervisorListView(ListAPIView):
+    """The active Faculty Supervisors of the DIC's department."""
+
+    permission_classes = [has_role(Role.DIC)]
+    serializer_class = SupervisorSerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        return User.objects.filter(role=Role.FACULTY_SUPERVISOR, is_active=True,
+                                   department_id=self.request.user.department_id).order_by('full_name')
+
+
+class CompanyViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.UpdateModelMixin,
+                     viewsets.GenericViewSet):
+    """The shared list of companies (?search= by name). Students and staff add companies; the Placement Office
+    corrects them."""
+
+    queryset = Company.objects.all()
+    serializer_class = CompanySerializer
+    pagination_class = None
+    http_method_names = ['get', 'post', 'patch', 'head', 'options']
+
+    def get_permissions(self):
+        roles = PLACEMENT_ROLES if self.action == 'partial_update' else (Role.STUDENT, Role.DIC, *PLACEMENT_ROLES)
+        return [has_role(*roles)()]
+
+    def get_queryset(self):
+        if search := self.request.query_params.get('search', '').strip():
+            return self.queryset.filter(name__icontains=search)
+        return self.queryset
+
+    def perform_create(self, serializer):
+        company = serializer.save(added_by=self.request.user)
+        record(AuditAction.COMPANY_CHANGED, request=self.request, target=company, change='created', name=company.name)
+
+    def perform_update(self, serializer):
+        company = serializer.save()
+        record(AuditAction.COMPANY_CHANGED, request=self.request, target=company, change='updated',
+               fields=sorted(serializer.validated_data))

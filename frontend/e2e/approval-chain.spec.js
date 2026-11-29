@@ -1,45 +1,17 @@
 // The whole scholarship approval chain in a real browser, one role after another, with a numbered screenshot
 // of every screen in e2e/screenshots/ (look through them instead of clicking everything by hand).
 // The data comes from the backend's seed_e2e command: application 1 (Ali Khan) waits at Placement verification.
-import { mkdirSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
+import { act, login, screenshots } from './helpers.js'
 
-const PASSWORD = 'E2e-Test-Passw0rd!'
 const PDF = { name: 'bank-statement-full.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') }
 const BANK = '6. Bank Statement(s) - Last Six Months'
-const SHOTS = new URL('./screenshots/', import.meta.url)
-mkdirSync(SHOTS, { recursive: true })
-
-let shotNumber = 0
-async function shot(page, name) {
-  shotNumber += 1
-  const file = `${String(shotNumber).padStart(2, '0')}-${name}.png`
-  await page.screenshot({ path: new URL(file, SHOTS).pathname.replace(/^\/([A-Za-z]:)/, '$1'), fullPage: true })
-}
-
-async function login(page, email) {
-  await page.goto('/login')
-  await page.evaluate(() => localStorage.clear())
-  await page.goto('/login')
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(PASSWORD)
-  await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible()
-}
+const shot = screenshots()
 
 async function openCase(page, queueLink) {
   await page.getByRole('link', { name: queueLink }).click()
   await page.getByRole('link', { name: 'Ali Khan' }).click()
   await expect(page.getByRole('heading', { name: 'Ali Khan', level: 1 })).toBeVisible()
-}
-
-async function act(page, action, { remarks = '', percentage } = {}) {
-  const panel = page.getByRole('form', { name: 'Decision' })
-  const select = panel.getByLabel('Action')
-  await select.selectOption({ label: action })
-  if (percentage !== undefined) await panel.getByLabel(/Scholarship percentage/).fill(String(percentage))
-  if (remarks) await panel.getByLabel(/Remarks/).fill(remarks)
-  await panel.getByRole('button', { name: action }).click()
 }
 
 test('a scholarship case goes through the whole approval chain', async ({ page }) => {

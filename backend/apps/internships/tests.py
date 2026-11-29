@@ -1,0 +1,399 @@
+"""Internship requests: the student's form, the shared company list, the request chain, the recommendation letter
+and the supervisor."""
+from io import BytesIO
+
+import pytest
+from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
+from pypdf import PdfReader
+from rest_framework.exceptions import ValidationError
+from rest_framework.test import APIClient
+
+from apps.accounts.models import Department, Program, Role
+from apps.accounts.tests import auth_as, make_user
+from apps.audit.models import AuditAction, AuditLog
+from apps.notifications.models import Notification
+from apps.workflow.engine import WorkflowError
+
+from .models import Company, Internship
+from .workflow import RUNNER
+
+REQUESTS = '/api/v1/internships/requests/'
+COMPANIES = '/api/v1/internships/companies/'
+
+
+@pytest.fixture(autouse=True)
+def temp_media(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+
+
+@pytest.fixture
+def api():
+    return APIClient()
+
+
+@pytest.fixture
+def people(db):
+    cs = Department.objects.create(name='Computer Science', code='CS')
+    se = Department.objects.create(name='Software Engineering', code='SE')
+    bscs = Program.objects.create(department=cs, name='BS Computer Science')
+    return {
+        'cs': cs, 'bscs': bscs, 'bsse': Program.objects.create(department=se, name='BS Software Engineering'),
+        'student': make_user(Role.STUDENT, 'ali@students.au.edu.pk', department=cs, program=bscs),
+        'other_student': make_user(Role.STUDENT, 'sara@students.au.edu.pk', department=cs),
+        'dic': make_user(Role.DIC, 'dic.cs@au.edu.pk', department=cs),
+        'dic_se': make_user(Role.DIC, 'dic.se@au.edu.pk', department=se),
+        'placement': make_user(Role.PLACEMENT_OFFICER),
+        'admin': make_user(Role.ADMINISTRATOR),
+    }
+
+
+@pytest.fixture
+def company(people):
+    return Company.objects.create(name='Systems Ltd', address='Lahore', contact_phone='042-111', added_by=people['dic'])
+
+
+def complete(company, **over):
+    return {'semester': 7, 'company': company.pk, 'start_date': '2026-12-01', 'duration_weeks': 8,
+            'mode': 'on_site', **over}
+
+
+def submitted(api, people, company):
+    """A complete request submitted to the DIC by the student; returns its id."""
+    auth_as(api, people['student'])
+    internship_id = api.post(REQUESTS, complete(company), format='json').json()['id']
+    assert api.post(f'{REQUESTS}{internship_id}/submit/', format='json').status_code == 200
+    return internship_id
+
+
+def stage(internship_id):
+    return Internship.objects.get(pk=internship_id).status
+
+
+# ---------- the student's request ----------
+
+def test_student_starts_a_request_with_the_program_from_their_profile(api, people, company):
+    auth_as(api, people['student'])
+    response = api.post(REQUESTS, {'company': company.pk}, format='json')
+    assert response.status_code == 201
+    data = response.json()
+    assert data['program_name'] == 'BS Computer Science' and data['status'] == 'draft'
+    assert data['reference'] == f'INT-{timezone.localdate():%Y}-{data["id"]:04d}'
+    assert data['company_detail']['name'] == 'Systems Ltd'
+    assert AuditLog.objects.filter(action=AuditAction.INTERNSHIP_CREATED).count() == 1
+
+
+def test_only_one_open_request_at_a_time(api, people, company):
+    auth_as(api, people['student'])
+    first = api.post(REQUESTS, {}, format='json').json()['id']
+    assert api.post(REQUESTS, {}, format='json').status_code == 400
+    Internship.objects.filter(pk=first).update(status='rejected')
+    assert api.post(REQUESTS, {}, format='json').status_code == 201  # a new one after a rejection
+
+
+@pytest.mark.parametrize('field, value', [('program', 'bsse'), ('duration_weeks', 5), ('duration_weeks', 27),
+                                          ('semester', 13), ('mode', 'abroad')])
+def test_request_fields_are_checked(api, people, company, field, value):
+    auth_as(api, people['student'])
+    value = people[value].pk if field == 'program' else value
+    response = api.post(REQUESTS, complete(company, **{field: value}), format='json')
+    assert response.status_code == 400 and field in response.json()
+
+
+def test_an_incomplete_request_cannot_be_submitted(api, people):
+    auth_as(api, people['student'])
+    internship_id = api.post(REQUESTS, {'semester': 7}, format='json').json()['id']
+    response = api.post(f'{REQUESTS}{internship_id}/submit/', format='json')
+    assert response.status_code == 400
+    assert set(response.json()) == {'company', 'start_date', 'duration_weeks', 'mode'}
+    assert stage(internship_id) == 'draft'
+
+
+def test_submitted_request_is_locked_and_private(api, people, company):
+    internship_id = submitted(api, people, company)
+    internship = Internship.objects.get(pk=internship_id)
+    assert internship.status == 'dic_review' and internship.submitted_at is not None
+    assert api.patch(f'{REQUESTS}{internship_id}/', {'semester': 8}, format='json').status_code == 400
+    auth_as(api, people['other_student'])
+    assert api.get(f'{REQUESTS}{internship_id}/').status_code == 404
+
+
+# ---------- the chain ----------
+
+def test_dic_forwards_and_placement_approves(api, people, company):
+    internship_id = submitted(api, people, company)
+    RUNNER.perform(internship_id, 'forward', people['dic'])
+    RUNNER.perform(internship_id, 'approve', people['placement'], remarks='Approved.')
+    history = Internship.objects.get(pk=internship_id).status_history.all()
+    assert [(h.action, h.to_status, h.role) for h in history] == [
+        ('submit', 'dic_review', 'student'), ('forward', 'placement_approval', 'dic'),
+        ('approve', 'approved', 'placement_officer')]
+    assert AuditLog.objects.filter(action=AuditAction.WORKFLOW_ACTION).count() == 3
+
+
+@pytest.mark.parametrize('who, action', [('dic_se', 'forward'), ('placement', 'forward'), ('student', 'forward'),
+                                         ('admin', 'forward')])
+def test_only_the_dic_of_the_department_forwards(api, people, company, who, action):
+    internship_id = submitted(api, people, company)
+    with pytest.raises(WorkflowError) as exc:
+        RUNNER.perform(internship_id, action, people[who])
+    assert exc.value.code == 'forbidden'
+
+
+def test_returned_request_is_corrected_and_submitted_again(api, people, company):
+    internship_id = submitted(api, people, company)
+    with pytest.raises(ValidationError):
+        RUNNER.perform(internship_id, 'return', people['dic'])  # remarks are required
+    RUNNER.perform(internship_id, 'return', people['dic'], remarks='The start date is wrong.')
+    response = api.get(f'{REQUESTS}{internship_id}/').json()
+    assert response['status_label'] == 'Returned to student'
+    assert response['status_history'][-1]['remarks'] == 'The start date is wrong.'
+
+    assert api.patch(f'{REQUESTS}{internship_id}/', {'start_date': '2026-12-15'}, format='json').status_code == 200
+    resubmitted = api.post(f'{REQUESTS}{internship_id}/submit/', {'remarks': 'Date fixed.'}, format='json')
+    assert resubmitted.json()['status'] == 'dic_review'
+    assert resubmitted.json()['status_history'][-1]['action'] == 'resubmit'
+
+
+@pytest.mark.parametrize('who', ['placement', 'admin'])
+def test_placement_or_administrator_returns_or_rejects(api, people, company, who):
+    internship_id = submitted(api, people, company)
+    RUNNER.perform(internship_id, 'forward', people['dic'])
+    RUNNER.perform(internship_id, 'reject', people[who], remarks='Not an approved field.')
+    assert stage(internship_id) == 'rejected'
+    with pytest.raises(WorkflowError):
+        RUNNER.perform(internship_id, 'approve', people['placement'])  # a rejection is final
+
+
+# ---------- companies ----------
+
+def test_students_add_companies_and_names_are_unique(api, people, company):
+    auth_as(api, people['student'])
+    added = api.post(COMPANIES, {'name': 'Arbisoft', 'address': 'Lahore', 'contact_phone': '042-222',
+                                 'contact_person': 'HR Manager'}, format='json')
+    assert added.status_code == 201
+    duplicate = api.post(COMPANIES, {'name': ' systems ltd ', 'address': 'X', 'contact_phone': '1'}, format='json')
+    assert duplicate.status_code == 400 and 'name' in duplicate.json()
+    assert [c['name'] for c in api.get(COMPANIES, {'search': 'arbi'}).json()] == ['Arbisoft']
+    assert Company.objects.get(name='Arbisoft').added_by == people['student']
+
+
+def test_only_placement_corrects_a_company(api, people, company):
+    auth_as(api, people['student'])
+    assert api.patch(f'{COMPANIES}{company.pk}/', {'address': 'Karachi'}, format='json').status_code == 403
+    auth_as(api, people['placement'])
+    assert api.patch(f'{COMPANIES}{company.pk}/', {'address': 'Karachi'}, format='json').status_code == 200
+    assert AuditLog.objects.filter(action=AuditAction.COMPANY_CHANGED, details__change='updated').exists()
+
+
+def test_other_roles_cannot_use_the_company_list(api, people):
+    auth_as(api, make_user(Role.FINANCE_OFFICER))
+    assert api.get(COMPANIES).status_code == 403
+
+
+# ---------- staff queues, actions and the supervisor ----------
+
+REVIEW = '/api/v1/internships/review/requests/'
+
+
+@pytest.fixture
+def approved(api, people, company):
+    """A request the Placement Office has approved; returns its id."""
+    internship_id = submitted(api, people, company)
+    RUNNER.perform(internship_id, 'forward', people['dic'])
+    RUNNER.perform(internship_id, 'approve', people['placement'])
+    return internship_id
+
+
+def test_each_role_sees_its_own_queue(api, people, company):
+    internship_id = submitted(api, people, company)
+    Internship.objects.create(student=people['other_student'])  # a draft: never in a staff queue
+    for who, expected in [('dic', [internship_id]), ('dic_se', []), ('placement', [internship_id]),
+                          ('admin', [internship_id])]:
+        auth_as(api, people[who])
+        assert [r['id'] for r in api.get(REVIEW).json()['results']] == expected, who
+    auth_as(api, people['student'])
+    assert api.get(REVIEW).status_code == 403
+
+
+def test_dic_forwards_through_the_api_and_sees_the_actions(api, people, company):
+    internship_id = submitted(api, people, company)
+    auth_as(api, people['dic'])
+    detail = api.get(f'{REVIEW}{internship_id}/').json()
+    assert [a['action'] for a in detail['available_actions']] == ['forward', 'return']
+    assert detail['student_name'] == 'Student' and detail['department_name'] == 'Computer Science'
+    moved = api.post(f'{REVIEW}{internship_id}/actions/', {'action': 'forward'}, format='json')
+    assert moved.status_code == 200 and moved.json()['status'] == 'placement_approval'
+    assert moved.json()['available_actions'] == []
+    again = api.post(f'{REVIEW}{internship_id}/actions/', {'action': 'forward'}, format='json')
+    assert again.status_code == 409
+
+
+def test_dic_assigns_a_supervisor_of_the_department_and_can_change_them(api, people, approved):
+    first = make_user(Role.FACULTY_SUPERVISOR, 'dr.amna@au.edu.pk', department=people['cs'])
+    second = make_user(Role.FACULTY_SUPERVISOR, 'dr.bilal@au.edu.pk', department=people['cs'])
+    make_user(Role.FACULTY_SUPERVISOR, 'dr.se@au.edu.pk', department=people['dic_se'].department)
+    auth_as(api, people['dic'])
+    assert [s['email'] for s in api.get('/api/v1/internships/supervisors/').json()] == [
+        'dr.amna@au.edu.pk', 'dr.bilal@au.edu.pk']
+
+    assigned = api.post(f'{REVIEW}{approved}/supervisor/', {'supervisor': first.pk}, format='json')
+    assert assigned.status_code == 200
+    assert assigned.json()['status'] == 'supervisor_assigned'
+    assert assigned.json()['supervisor_name'] == 'Faculty_Supervisor'
+    changed = api.post(f'{REVIEW}{approved}/supervisor/', {'supervisor': second.pk}, format='json')
+    assert changed.json()['supervisor'] == second.pk and changed.json()['status'] == 'supervisor_assigned'
+    assert AuditLog.objects.filter(action=AuditAction.SUPERVISOR_ASSIGNED).count() == 2
+    assert [h.action for h in Internship.objects.get(pk=approved).status_history.all()][-1] == 'assign_supervisor'
+
+    auth_as(api, people['student'])
+    mine = api.get(f'{REQUESTS}{approved}/').json()
+    assert (mine['supervisor_name'], mine['supervisor_email']) == ('Faculty_Supervisor', 'dr.bilal@au.edu.pk')
+
+
+def test_supervisor_must_be_of_the_students_department_and_assigned_by_its_dic(api, people, approved):
+    outsider = make_user(Role.FACULTY_SUPERVISOR, 'dr.se@au.edu.pk', department=people['dic_se'].department)
+    insider = make_user(Role.FACULTY_SUPERVISOR, 'dr.cs@au.edu.pk', department=people['cs'])
+    auth_as(api, people['dic'])
+    wrong = api.post(f'{REVIEW}{approved}/supervisor/', {'supervisor': outsider.pk}, format='json')
+    assert wrong.status_code == 400 and 'supervisor' in wrong.json()
+    not_supervisor = api.post(f'{REVIEW}{approved}/supervisor/', {'supervisor': people['dic'].pk}, format='json')
+    assert not_supervisor.status_code == 400
+    auth_as(api, people['placement'])
+    assert api.post(f'{REVIEW}{approved}/supervisor/', {'supervisor': insider.pk}, format='json').status_code == 403
+
+
+def test_no_supervisor_before_approval(api, people, company):
+    internship_id = submitted(api, people, company)
+    supervisor = make_user(Role.FACULTY_SUPERVISOR, 'dr.cs@au.edu.pk', department=people['cs'])
+    auth_as(api, people['dic'])
+    response = api.post(f'{REVIEW}{internship_id}/supervisor/', {'supervisor': supervisor.pk}, format='json')
+    assert response.status_code == 409
+    assert api.post(f'{REVIEW}{internship_id}/actions/', {'action': 'assign_supervisor'},
+                    format='json').status_code == 409
+
+
+# ---------- recommendation letter ----------
+
+LETTERS = '/api/v1/internships/letters/'
+PDF = b'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF'
+
+
+def pdf_text(response):
+    return PdfReader(BytesIO(b''.join(response.streaming_content))).pages[0].extract_text()
+
+
+def test_approval_generates_the_letter_to_the_company(api, people, approved):
+    internship = Internship.objects.get(pk=approved)
+    assert internship.letter.reference == f'ASIMS/IRL/{internship.reference}'
+    assert AuditLog.objects.filter(action=AuditAction.RECOMMENDATION_LETTER_GENERATED).count() == 1
+
+    auth_as(api, people['student'])
+    letter = api.get(f'{REQUESTS}{approved}/').json()['letter']
+    assert letter['download_url'] == f'{LETTERS}{approved}/' and 'generated_url' not in letter
+    text = pdf_text(api.get(letter['download_url']))
+    for expected in ['INTERNSHIP RECOMMENDATION LETTER', 'The HR Manager', 'Systems Ltd', 'Lahore',
+                     '7th semester of', 'BS Computer Science', '8 weeks', 'on-site', '01 December 2026',
+                     internship.reference]:
+        assert expected in text, expected
+
+
+def test_letter_is_private_to_the_student_and_staff_who_see_the_request(api, people, approved):
+    for who, code in [('other_student', 404), ('dic_se', 404), ('dic', 200), ('placement', 200)]:
+        auth_as(api, people[who])
+        assert api.get(f'{LETTERS}{approved}/').status_code == code, who
+
+
+def test_placement_records_the_signed_copy_with_its_scan(api, people, approved):
+    auth_as(api, people['placement'])
+    today = timezone.localdate().isoformat()
+    scan = SimpleUploadedFile('signed.pdf', PDF, content_type='application/pdf')
+    response = api.post(f'{REVIEW}{approved}/letter/signed/', {'signed_issued_on': today, 'file': scan})
+    assert response.status_code == 200
+    letter = response.json()['letter']
+    assert letter['signed_issued_on'] == today and letter['signed_copy'] and letter['signed_scan_name'] == 'signed.pdf'
+    signed = api.get(f'{LETTERS}{approved}/')
+    assert b''.join(signed.streaming_content) == PDF
+    assert 'recommendation-letter-signed-' in signed['Content-Disposition']
+    assert api.get(f'{LETTERS}{approved}/?version=generated')['Content-Type'] == 'application/pdf'
+    assert AuditLog.objects.filter(action=AuditAction.SIGNED_RECOMMENDATION_ISSUED).count() == 1
+
+    # once signed, the letter is no longer regenerated
+    assert api.post(f'{REVIEW}{approved}/letter/regenerate/').status_code == 400
+
+
+def test_signed_copy_date_and_scan_are_checked(api, people, approved):
+    auth_as(api, people['placement'])
+    future = (timezone.localdate() + timezone.timedelta(days=1)).isoformat()
+    assert 'signed_issued_on' in api.post(f'{REVIEW}{approved}/letter/signed/', {'signed_issued_on': future}).json()
+    bad = SimpleUploadedFile('scan.pdf', b'not a pdf', content_type='application/pdf')
+    response = api.post(f'{REVIEW}{approved}/letter/signed/',
+                        {'signed_issued_on': timezone.localdate().isoformat(), 'file': bad})
+    assert response.status_code == 400 and 'file' in response.json()
+
+
+def test_placement_regenerates_the_letter_after_correcting_the_company(api, people, company, approved):
+    auth_as(api, people['placement'])
+    api.patch(f'{COMPANIES}{company.pk}/', {'contact_person': 'Ms Hina Ahmed'}, format='json')
+    assert api.post(f'{REVIEW}{approved}/letter/regenerate/').status_code == 200
+    assert 'Ms Hina Ahmed' in pdf_text(api.get(f'{LETTERS}{approved}/'))
+
+
+@pytest.mark.parametrize('who', ['dic', 'student'])
+def test_only_placement_handles_the_letter(api, people, approved, who):
+    auth_as(api, people[who])
+    assert api.post(f'{REVIEW}{approved}/letter/regenerate/').status_code == 403
+
+
+# ---------- notifications ----------
+
+def titles(user):
+    return [n.title for n in Notification.objects.filter(recipient=user).order_by('pk')]
+
+
+def emailed(user):
+    return [m.subject for m in mail.outbox if m.to == [user.email]]
+
+
+def test_each_queue_and_the_student_hear_about_the_request(api, people, company,
+                                                           django_capture_on_commit_callbacks):
+    with django_capture_on_commit_callbacks(execute=True):
+        internship_id = submitted(api, people, company)
+    reference = Internship.objects.get(pk=internship_id).reference
+    assert titles(people['dic']) == [f'Internship request {reference} is waiting for you (Submitted to DIC)']
+    assert emailed(people['dic']) == [f'ASIMS: Internship request {reference} is waiting for you (Submitted to DIC)']
+    assert titles(people['dic_se']) == []
+    assert titles(people['student']) == [f'Your internship request {reference} is with your DIC']
+    assert emailed(people['student']) == []  # in the app only until a decision
+
+    with django_capture_on_commit_callbacks(execute=True):
+        RUNNER.perform(internship_id, 'forward', people['dic'])
+        RUNNER.perform(internship_id, 'approve', people['placement'])
+    assert titles(people['placement']) == [
+        f'Internship request {reference} is waiting for you (Pending Placement approval)']
+    assert titles(people['dic'])[-1] == f'Internship request {reference} is waiting for you (Approved, letter issued)'
+    assert emailed(people['student']) == [
+        f'ASIMS: Your internship request {reference} was approved: your recommendation letter is ready']
+
+
+def test_supervisor_and_student_hear_about_the_assignment(api, people, approved,
+                                                          django_capture_on_commit_callbacks):
+    first = make_user(Role.FACULTY_SUPERVISOR, 'dr.amna@au.edu.pk', department=people['cs'])
+    second = make_user(Role.FACULTY_SUPERVISOR, 'dr.bilal@au.edu.pk', department=people['cs'])
+    auth_as(api, people['dic'])
+    with django_capture_on_commit_callbacks(execute=True):
+        api.post(f'{REVIEW}{approved}/supervisor/', {'supervisor': first.pk}, format='json')
+        api.post(f'{REVIEW}{approved}/supervisor/', {'supervisor': second.pk}, format='json')
+    assert titles(first) == titles(second) == ['You are the Faculty Supervisor of Student']
+    reference = Internship.objects.get(pk=approved).reference
+    assert titles(people['student'])[-2:] == [f'Your internship request {reference} has a Faculty Supervisor',
+                                              'Your Faculty Supervisor has changed']
+    assert 'dr.bilal@au.edu.pk' in Notification.objects.filter(recipient=people['student']).order_by('pk').last().body
+
+
+def test_student_hears_when_the_signed_letter_is_ready(api, people, approved):
+    auth_as(api, people['placement'])
+    for _ in range(2):  # recording it again does not repeat the notice
+        api.post(f'{REVIEW}{approved}/letter/signed/', {'signed_issued_on': timezone.localdate().isoformat()})
+    assert titles(people['student']).count('Your signed recommendation letter is ready') == 1

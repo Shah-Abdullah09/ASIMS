@@ -4,7 +4,6 @@ import { api } from '../api.js'
 import { useAuth } from '../AuthContext.jsx'
 import { day } from '../common/dates.js'
 import { STATUS_LABELS } from '../scholarship/options.js'
-import '../scholarship/scholarship.css'
 import { completionText } from './format.js'
 import { PLACEMENT, QUEUES } from './roles.js'
 

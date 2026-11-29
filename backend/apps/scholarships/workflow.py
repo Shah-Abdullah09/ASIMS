@@ -96,9 +96,7 @@ AFTER = {
 
 
 def action_info(transition):
-    """What a screen needs to offer the action."""
-    return {'action': transition.action, 'label': transition.label, 'to_status': transition.target,
-            'remarks_required': transition.remarks_required, 'percentage': PERCENTAGE.get(transition.action)}
+    return {**transition.info(), 'percentage': PERCENTAGE.get(transition.action)}
 
 
 def available_actions(user, app):

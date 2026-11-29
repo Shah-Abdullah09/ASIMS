@@ -1,12 +1,9 @@
 import { useState } from 'react'
 import { api } from '../api.js'
+import { fieldError } from '../common/convert.js'
 import { todayIso, when } from '../common/dates.js'
 import { FLAG_SECTIONS } from './roles.js'
 
-const firstError = (err, key) => {
-  const v = err.data?.[key]
-  return v ? [].concat(v).join(' ') : ''
-}
 
 /** Where a file stands after the Placement Office has looked at it. */
 export function ReviewChip({ file }) {
@@ -32,7 +29,7 @@ export function FileReview({ appId, file, onChanged }) {
       setNote('')
       await onChanged()
     } catch (err) {
-      setError(firstError(err, 'note') || err.message)
+      setError(fieldError(err.data, 'note') || err.message)
     } finally {
       setBusy(false)
     }
@@ -75,7 +72,7 @@ export function FlagsPanel({ app, canEdit, onChanged }) {
       setNote('')
       await onChanged()
     } catch (err) {
-      setError(firstError(err, 'note') || firstError(err, 'section') || err.message)
+      setError(fieldError(err.data, 'note') || fieldError(err.data, 'section') || err.message)
     } finally {
       setBusy(false)
     }
@@ -141,7 +138,7 @@ export function InterviewForm({ app, onSaved }) {
       setSaved(true)
       onSaved(updated)
     } catch (err) {
-      setErrors({ date: firstError(err, 'interview_date'), remarks: firstError(err, 'interview_remarks'), detail: err.data?.detail })
+      setErrors({ date: fieldError(err.data, 'interview_date'), remarks: fieldError(err.data, 'interview_remarks'), detail: err.data?.detail })
     } finally {
       setBusy(false)
     }

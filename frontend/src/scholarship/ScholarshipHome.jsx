@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 import { day } from '../common/dates.js'
 import { STATUS_LABELS } from './options.js'
-import './scholarship.css'
 
 
 /** Student's starting point: open cycles to apply to and their existing applications. */

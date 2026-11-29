@@ -1,5 +1,4 @@
 import { NavLink } from 'react-router-dom'
-import '../scholarship/scholarship.css'
 
 const PAGES = [['/manage/users', 'Users'], ['/manage/departments', 'Departments'],
   ['/manage/programs', 'Programs'], ['/manage/cycles', 'Scholarship cycles'],

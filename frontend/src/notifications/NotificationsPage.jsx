@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../AuthContext.jsx'
 import { when } from '../common/dates.js'
-import '../scholarship/scholarship.css'
 
 
 /** The signed-in person's notifications and their email switch. */

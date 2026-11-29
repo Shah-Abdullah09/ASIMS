@@ -1,7 +1,7 @@
 """Who hears about a case when it moves: the student (in the app, at every stage) and the staff whose queue it
 has just entered (in the app and by email). Key student emails are sent by emails.notify_student."""
 from apps.accounts.models import Role, User
-from apps.notifications.service import notify
+from apps.notifications.service import notify, staff_with_role
 
 from .choices import ApplicationStatus as S
 
@@ -37,10 +37,7 @@ def queue_recipients(app, stage):
     role = QUEUE_ROLE.get(stage)
     if role is None:
         return User.objects.none()
-    people = User.objects.filter(role=role, is_active=True)
-    if role == Role.DAC_MEMBER:
-        people = people.filter(department_id=app.student.department_id)
-    return people
+    return staff_with_role(role, app.student.department_id if role == Role.DAC_MEMBER else None)
 
 
 def case_moved(app, change, actor):

@@ -10,7 +10,9 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
-from apps.accounts.models import Role
+from apps.documents.serializers import letter_info
+from apps.workflow.serializers import ActionSerializer as BaseActionSerializer
+from apps.workflow.serializers import StatusChangeSerializer as BaseStatusChangeSerializer
 
 from . import models as m
 from .choices import ApplicationStatus
@@ -347,20 +349,10 @@ class ApplicationCreateSerializer(serializers.Serializer):
         )
 
 
-class StatusChangeSerializer(serializers.ModelSerializer):
-    changed_by = serializers.CharField(source='changed_by.full_name', read_only=True)
-    changed_by_role = serializers.SerializerMethodField()
-    from_label = serializers.CharField(source='get_from_status_display', read_only=True)
-    to_label = serializers.CharField(source='get_to_status_display', read_only=True)
-
-    class Meta:
+class StatusChangeSerializer(BaseStatusChangeSerializer):
+    class Meta(BaseStatusChangeSerializer.Meta):
         model = m.StatusChange
-        fields = ['from_status', 'from_label', 'to_status', 'to_label', 'action', 'remarks', 'percentage',
-                  'changed_by', 'changed_by_role', 'changed_at']
-
-    def get_changed_by_role(self, obj) -> str:
-        # The role held when acting; a person's role may change later
-        return Role(obj.role).label if obj.role in Role.values else obj.role
+        fields = [*BaseStatusChangeSerializer.Meta.fields, 'percentage']
 
 
 class SectionFlagSerializer(serializers.ModelSerializer):
@@ -380,14 +372,8 @@ def award_letter_info(app, staff=False):
     letter = getattr(app, 'award_letter', None)
     if letter is None:
         return None
-    url = f'/api/v1/scholarships/award-letters/{app.pk}/'
-    info = {'reference': letter.reference, 'issued_on': letter.issued_on, 'percentage': letter.percentage,
-            'signed_issued_on': letter.signed_issued_on, 'signed_copy': bool(letter.signed_scan),
-            'download_url': url}
-    if staff:
-        info['generated_url'] = f'{url}?version=generated'
-        info['signed_scan_name'] = letter.signed_scan_original_name
-    return info
+    info = letter_info(letter, f'/api/v1/scholarships/award-letters/{app.pk}/', staff)
+    return {**info, 'percentage': letter.percentage}
 
 
 class ApplicationDetailSerializer(serializers.ModelSerializer):
@@ -588,10 +574,7 @@ class StaffApplicationDetailSerializer(ApplicationDetailSerializer):
                                      many=True).data
 
 
-class ActionSerializer(serializers.Serializer):
-    """A step along the approval chain; workflow.perform checks the rest (stage, role, remarks, percentage)."""
-    action = serializers.CharField(max_length=30)
-    remarks = serializers.CharField(required=False, allow_blank=True, max_length=2000, default='')
+class ActionSerializer(BaseActionSerializer):
     percentage = serializers.IntegerField(required=False, allow_null=True, default=None)
 
 
@@ -640,20 +623,6 @@ class ForwardAllSerializer(serializers.Serializer):
     def validate_confirm(self, value):
         if not value:
             raise serializers.ValidationError('Confirm that every shortlisted case should go to the Director.')
-        return value
-
-
-class SignedLetterSerializer(serializers.Serializer):
-    """Placement records that the signed letter was issued; the scan of it is optional."""
-    signed_issued_on = serializers.DateField()
-    file = serializers.FileField(required=False)
-
-    def validate_signed_issued_on(self, value):
-        if value > timezone.localdate():
-            raise serializers.ValidationError('The date cannot be in the future.')
-        letter = self.context['letter']
-        if value < letter.issued_on:
-            raise serializers.ValidationError('The signed letter cannot be issued before the letter was generated.')
         return value
 
 

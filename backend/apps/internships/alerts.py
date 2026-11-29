@@ -1,0 +1,61 @@
+"""Who hears about an internship request when it moves: the student (in the app at every stage, and by email at
+the decisions), the staff whose queue it has just entered, and the Faculty Supervisor once assigned."""
+from apps.accounts.models import Role
+from apps.notifications.service import notify, staff_with_role
+
+from .choices import InternshipStatus as S
+
+# The role that has work to do when a request reaches each stage (the DIC only of the student's department)
+QUEUE_ROLE = {S.DIC_REVIEW: Role.DIC, S.PLACEMENT_APPROVAL: Role.PLACEMENT_OFFICER, S.APPROVED: Role.DIC}
+
+# How each stage reads in the student's notification: "Your internship request INT-2026-0007 ..."
+STUDENT_PHRASE = {
+    S.DIC_REVIEW: 'is with your DIC',
+    S.RETURNED: 'was returned to you for corrections',
+    S.PLACEMENT_APPROVAL: 'is with the Placement Office for approval',
+    S.APPROVED: 'was approved: your recommendation letter is ready',
+    S.SUPERVISOR_ASSIGNED: 'has a Faculty Supervisor',
+    S.REJECTED: 'was not approved',
+}
+# Stages the student is also emailed about
+STUDENT_EMAIL = {S.RETURNED, S.REJECTED, S.APPROVED, S.SUPERVISOR_ASSIGNED}
+
+
+def student_link(internship):
+    return f'/internships/{internship.pk}'
+
+
+def request_moved(internship, change, actor):
+    student = internship.student
+    label = change.get_to_status_display()
+    phrase = STUDENT_PHRASE.get(change.to_status, f'is now at {label}')
+    body = change.remarks if change.action not in ('submit', 'resubmit') else ''
+    notify([student], f'Your internship request {internship.reference} {phrase}', body, student_link(internship),
+           email=change.to_status in STUDENT_EMAIL)
+    role = QUEUE_ROLE.get(change.to_status)
+    if role is None:
+        return
+    department = student.department_id if role == Role.DIC else None
+    staff = staff_with_role(role, department).exclude(pk=actor.pk)
+    where = student.department.name if student.department else 'no department'
+    notify(staff, f'Internship request {internship.reference} is waiting for you ({label})',
+           f'{student.full_name} ({where}) at {internship.company.name} has reached {label} and is in your ASIMS '
+           'queue.', f'/internships/review/{internship.pk}')
+
+
+def supervisor_assigned(internship, supervisor, replaced):
+    """Tell the Faculty Supervisor; when the DIC changes the supervisor later, tell the student too (the first
+    assignment reaches the student through request_moved)."""
+    student = internship.student
+    notify([supervisor], f'You are the Faculty Supervisor of {student.full_name}',
+           f'{student.full_name} ({internship.reference}) will intern at {internship.company.name} for '
+           f'{internship.duration_weeks} weeks from {internship.start_date:%d %B %Y}. The student will contact you.')
+    if replaced:
+        notify([student], 'Your Faculty Supervisor has changed',
+               f'Your Faculty Supervisor is now {supervisor.full_name} ({supervisor.email}).', student_link(internship))
+
+
+def signed_letter_ready(internship):
+    notify([internship.student], 'Your signed recommendation letter is ready',
+           'The Placement Office has signed your recommendation letter. Collect it from the Placement Office; the '
+           'scan, if uploaded, can be downloaded from your internship page.', student_link(internship))

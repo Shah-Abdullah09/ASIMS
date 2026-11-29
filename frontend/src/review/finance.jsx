@@ -1,73 +1,17 @@
 import { useState } from 'react'
-import { api, apiUpload, openProtectedFile } from '../api.js'
-import { rupees } from '../common/convert.js'
+import { api } from '../api.js'
+import { fieldError, rupees } from '../common/convert.js'
 import { day, todayIso } from '../common/dates.js'
-import { ACCEPT } from '../common/files.js'
+import LetterPanel from '../common/LetterPanel.jsx'
 import { scholarshipAmount } from './format.js'
 
-const fieldError = (err, key) => (err?.data?.[key] ? [].concat(err.data[key]).join(' ') : '')
-
-/** The award letter for staff: download the letter (signed scan if uploaded) or the generated PDF; Placement
-records the date the signed letter was issued and may upload its scan. */
+/** The award letter for staff (see LetterPanel), with its scholarship percentage. */
 export function AwardLetterPanel({ app, canSign, onSaved }) {
   const letter = app.award_letter
-  const [date, setDate] = useState(letter.signed_issued_on || todayIso())
-  const [file, setFile] = useState(null)
-  const [error, setError] = useState('')
-  const [done, setDone] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  async function save(e) {
-    e.preventDefault()
-    setBusy(true)
-    setError('')
-    setDone('')
-    const data = new FormData()
-    data.append('signed_issued_on', date)
-    if (file) data.append('file', file)
-    try {
-      const updated = await apiUpload(`/scholarships/review/applications/${app.id}/award-letter/signed/`, data)
-      setFile(null)
-      setDone('Saved.')
-      onSaved(updated)
-    } catch (err) {
-      setError(fieldError(err, 'signed_issued_on') || fieldError(err, 'file') || err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const open = (url) => openProtectedFile(url).catch((e) => setError(e.message))
   return (
-    <div className="award-letter">
-      <dl className="facts">
-        <div><dt>Reference</dt><dd>{letter.reference}</dd></div>
-        <div><dt>Issued</dt><dd>{day(letter.issued_on)}</dd></div>
-        <div><dt>Scholarship</dt><dd>{letter.percentage}% of the semester tuition fee</dd></div>
-        <div><dt>Signed letter issued</dt><dd>{letter.signed_issued_on ? day(letter.signed_issued_on) : 'Not yet'}</dd></div>
-      </dl>
-      <div className="actions">
-        <button type="button" className="secondary" onClick={() => open(letter.generated_url)}>Open generated letter</button>
-        {letter.signed_copy && (
-          <button type="button" className="secondary" onClick={() => open(letter.download_url)}>Open signed scan</button>
-        )}
-      </div>
-      {canSign && (
-        <form className="signed-form" onSubmit={save} aria-label="Signed award letter">
-          <label>
-            Signed letter issued on
-            <input type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} required />
-          </label>
-          <label>
-            Scan of the signed letter (optional{letter.signed_copy ? ', replaces the current one' : ''})
-            <input type="file" accept={ACCEPT} onChange={(e) => setFile(e.target.files[0] || null)} />
-          </label>
-          <button type="submit" disabled={busy}>{busy ? 'Saving...' : 'Record signed letter'}</button>
-        </form>
-      )}
-      {done && <p className="notice-ok" role="status">{done}</p>}
-      {error && <p className="field-error" role="alert">{error}</p>}
-    </div>
+    <LetterPanel letter={letter} signUrl={`/scholarships/review/applications/${app.id}/award-letter/signed/`}
+      canSign={canSign} onSaved={onSaved} name="Signed award letter"
+      facts={[['Scholarship', `${letter.percentage}% of the semester tuition fee`]]} />
   )
 }
 
@@ -109,8 +53,8 @@ export function FinancePanel({ app, onSaved }) {
       })
       onSaved(updated)
     } catch (err) {
-      setErrors({ fee: fieldError(err, 'semester_fee'), voucher: fieldError(err, 'voucher_number'),
-        date: fieldError(err, 'adjusted_on'), detail: err.data?.detail || (err.status >= 500 ? err.message : '') })
+      setErrors({ fee: fieldError(err.data, 'semester_fee'), voucher: fieldError(err.data, 'voucher_number'),
+        date: fieldError(err.data, 'adjusted_on'), detail: err.data?.detail || (err.status >= 500 ? err.message : '') })
     } finally {
       setBusy(false)
     }

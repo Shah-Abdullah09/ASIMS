@@ -10,6 +10,7 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.documents.models import IssuedLetter
 from apps.documents.paths import award_letter_path, declaration_scan_path, scholarship_document_path
 from apps.workflow.models import StatusChangeBase
 
@@ -467,26 +468,14 @@ class FeeAdjustment(models.Model):
         self.fee_payable = self.semester_fee - self.scholarship_amount
 
 
-class AwardLetter(models.Model):
-    """The award letter, generated as a PDF when the VC approves. The Placement Office records when the signed
-    copy was issued and may upload its scan; the student then gets the signed scan instead of the PDF."""
+class AwardLetter(IssuedLetter):
+    """The award letter, generated as a PDF when the VC approves."""
     application = models.OneToOneField(Application, on_delete=models.CASCADE, related_name='award_letter')
-    reference = models.CharField(max_length=60, unique=True)
-    issued_on = models.DateField()
     percentage = models.PositiveSmallIntegerField()
     pdf = models.FileField(upload_to=award_letter_path, max_length=255)
-    generated_at = models.DateTimeField(auto_now_add=True)
-    signed_issued_on = models.DateField(null=True, blank=True)
     signed_marked_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                          related_name='marked_signed_letters')
     signed_scan = models.FileField(upload_to=award_letter_path, max_length=255, blank=True)
-    signed_scan_original_name = models.CharField(max_length=255, blank=True)
-    signed_scan_content_type = models.CharField(max_length=50, blank=True)
-    signed_scan_size = models.PositiveIntegerField(null=True, blank=True)
-    signed_scan_uploaded_at = models.DateTimeField(null=True, blank=True)
-
-    def __str__(self):
-        return self.reference
 
     @staticmethod
     def reference_for(app):

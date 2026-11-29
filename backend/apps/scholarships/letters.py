@@ -1,7 +1,6 @@
 """The award letter: an A4 PDF on the university letterhead, generated when the Vice Chancellor approves.
 
 The text is the standard wording agreed for Phase 4."""
-from django.core.files.base import ContentFile
 from django.utils import timezone
 from reportlab.lib.units import mm
 
@@ -58,10 +57,6 @@ def issue_award_letter(app):
     reference = AwardLetter.reference_for(app)
     content = render_award_letter(app, reference, issued_on, app.scholarship_percentage)
     letter = AwardLetter.objects.filter(application=app).first() or AwardLetter(application=app)
-    old = (letter.pdf.storage, letter.pdf.name) if letter.pk and letter.pdf else None
     letter.reference, letter.issued_on, letter.percentage = reference, issued_on, app.scholarship_percentage
-    letter.pdf.save('award-letter.pdf', ContentFile(content), save=False)
-    letter.save()
-    if old:
-        old[0].delete(old[1])
+    letter.save_pdf(content, 'award-letter.pdf')
     return letter

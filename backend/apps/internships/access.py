@@ -5,16 +5,19 @@ from apps.accounts.models import PLACEMENT_ROLES, Role
 from .choices import InternshipStatus
 from .models import Internship
 
-STAFF_ROLES = (*PLACEMENT_ROLES, Role.DIC)
+STAFF_ROLES = (*PLACEMENT_ROLES, Role.DIC, Role.FACULTY_SUPERVISOR)
 
 
 def visible_internships(user):
-    """Placement Office and Administrator: every submitted request. DIC: those of its own department."""
+    """Placement Office and Administrator: every submitted request. DIC: those of its own department. Faculty
+    Supervisor: the internships assigned to them."""
     requests = Internship.objects.exclude(status=InternshipStatus.DRAFT)
     if user.role in PLACEMENT_ROLES:
         return requests
     if user.role == Role.DIC and user.department_id:
         return requests.filter(student__department_id=user.department_id)
+    if user.role == Role.FACULTY_SUPERVISOR:
+        return requests.filter(supervisor=user)
     return requests.none()
 
 

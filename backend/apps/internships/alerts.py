@@ -4,6 +4,7 @@ from apps.accounts.models import Role
 from apps.notifications.service import notify, staff_with_role
 
 from .choices import InternshipStatus as S
+from .choices import ReviewStatus
 
 # The role that has work to do when a request reaches each stage (the DIC only of the student's department)
 QUEUE_ROLE = {S.DIC_REVIEW: Role.DIC, S.PLACEMENT_APPROVAL: Role.PLACEMENT_OFFICER, S.APPROVED: Role.DIC}
@@ -66,6 +67,22 @@ def supervisor_assigned(internship, supervisor, replaced):
     if replaced:
         notify([student], 'Your Faculty Supervisor has changed',
                f'Your Faculty Supervisor is now {supervisor.full_name} ({supervisor.email}).', student_link(internship))
+
+
+def work_saved(internship, entry, revised):
+    """The Faculty Supervisor hears (in the app only: a log is written every week) that there is work to review."""
+    if internship.supervisor is None:
+        return
+    student = internship.student
+    notify([internship.supervisor], f'{student.full_name} {"revised" if revised else "submitted"} the {entry.title}',
+           f'{internship.reference}: waiting for your review.', f'/internships/review/{internship.pk}', email=False)
+
+
+def work_reviewed(internship, entry):
+    """The student hears the review; a request for revision is also emailed."""
+    accepted = entry.review_status == ReviewStatus.ACCEPTED
+    notify([internship.student], f'Your {entry.title} was {"accepted" if accepted else "returned for revision"}',
+           entry.review_remarks, student_link(internship), email=not accepted)
 
 
 def signed_letter_ready(internship):

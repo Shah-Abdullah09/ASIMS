@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from '../App.jsx'
 import { AuthProvider } from '../AuthContext.jsx'
+import { addDays, todayIso } from '../common/dates.js'
 
 const STUDENT = { id: 1, full_name: 'Ali Khan', role: 'student', email: 'ali@students.au.edu.pk', department: 5, program: 7 }
 const COMPANY = { id: 3, name: 'Systems Ltd', address: 'Software Technology Park\nLahore', contact_person: '',
@@ -12,7 +13,7 @@ const DRAFT = { id: 9, reference: 'INT-2026-0009', status: 'draft', status_label
   program_name: 'BS Computer Science', semester: null, company: null, company_detail: null, start_date: null,
   duration_weeks: null, end_date: null, mode: '', supervisor_name: null, supervisor_email: null, letter: null,
   site_supervisor_name: '', site_supervisor_designation: '', site_supervisor_email: '', site_supervisor_phone: '',
-  documents: [], submitted_at: null, status_history: [] }
+  documents: [], activity_log: [], progress_reports: [], progress_weeks: [], submitted_at: null, status_history: [] }
 const history = (action, from, to, remarks = '', role = 'Student') => ({ action, from_status: from, to_status: to,
   remarks, changed_by: 'X', changed_by_role: role, changed_at: '2026-11-20T10:00:00Z' })
 
@@ -232,5 +233,39 @@ test('the student records the site supervisor, uploads the joining form and star
   await userEvent.click(screen.getByRole('button', { name: 'Start internship' }))
   expect(await screen.findByText('Internship in progress', { selector: '.chip' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Start internship' })).not.toBeInTheDocument()
+}, 15_000)
+
+
+test('during the internship the student writes the weekly log and a progress report', async () => {
+  const inProgress = { ...DRAFT, status: 'in_progress', semester: 7, company: 3, company_detail: COMPANY,
+    start_date: addDays(todayIso(), -15), duration_weeks: 6, mode: 'on_site', progress_weeks: [2, 4, 6],
+    activity_log: [{ id: 5, week: 1, tasks: 'Induction.', review_status: 'needs_revision',
+      review_status_label: 'Needs revision', review_remarks: 'Name the tools you used.', reviewed_by: 'Dr Amna',
+      updated_at: '2026-12-08T09:00:00Z' }] }
+  mockApi([
+    ['GET', '/internships/requests/9/', () => inProgress],
+    ['POST', '/internships/requests/9/activity-log/', () => inProgress],
+    ['POST', '/internships/requests/9/progress-reports/', () => inProgress],
+  ])
+  renderAt('/internships/9')
+  const week1 = await screen.findByRole('form', { name: 'Week 1' }, { timeout: 4000 })
+  expect(within(week1).getByText('Dr Amna: Name the tools you used.')).toBeInTheDocument()
+  // weeks 1-3 have started: open; weeks 4-6 are not due yet: folded to one line
+  const isOpen = (title) => screen.getByText(title, { selector: 'summary strong' }).closest('details').open
+  expect([1, 2, 3, 4, 5, 6].map((w) => isOpen(`Week ${w}`))).toEqual([true, true, true, false, false, false])
+  expect(screen.getAllByText('Not due yet')).toHaveLength(5) // weeks 4-6, progress reports 2 and 3 (weeks 4, 6)
+  expect(isOpen('Progress report 1 (week 2)')).toBe(true)
+  await userEvent.clear(within(week1).getByLabelText(/Tasks performed/))
+  await userEvent.type(within(week1).getByLabelText(/Tasks performed/), 'Induction; Git and Docker.')
+  await userEvent.click(within(week1).getByRole('button', { name: 'Save changes' }))
+  expect(calls.find((c) => c.url.includes('/activity-log/')).body).toEqual({ week: 1, tasks: 'Induction; Git and Docker.' })
+
+  const report = screen.getByRole('form', { name: 'Progress report 1 (week 2)' })
+  await userEvent.type(within(report).getByLabelText(/Tasks assigned/), 'Login API.')
+  await userEvent.type(within(report).getByLabelText(/Learning experience/), 'DRF.')
+  await userEvent.type(within(report).getByLabelText(/Limitations/), 'None.')
+  await userEvent.click(within(report).getByRole('button', { name: 'Submit' }))
+  expect(calls.find((c) => c.url.includes('/progress-reports/')).body).toEqual({ number: 1,
+    tasks_performed: 'Login API.', learning_experience: 'DRF.', challenges: 'None.' })
 }, 15_000)
 

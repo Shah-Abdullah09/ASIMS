@@ -112,6 +112,23 @@ test('an internship request goes from the student to a Faculty Supervisor', asyn
   await expect(page.getByText('Internship in progress', { exact: true }).first()).toBeVisible()
   await shot(page, 'student-in-progress')
 
+  // ---------- 8. The student writes the weekly log (Form E) and the first progress report (Form D) ----------
+  // the internship starts in January, so its weeks are "not due yet" and folded: open them first
+  await expect(page.getByText('Not due yet').first()).toBeVisible()
+  await page.locator('summary', { hasText: 'Week 1' }).click()
+  const week1 = page.getByRole('form', { name: 'Week 1' })
+  await week1.getByLabel(/Tasks performed/).fill('Induction, set up the development environment, read the code base.')
+  await week1.getByRole('button', { name: 'Submit' }).click()
+  await expect(page.locator('summary', { hasText: 'Week 1' }).getByText('Waiting for review')).toBeVisible()
+  await page.locator('summary', { hasText: 'Progress report 1 (week 2)' }).click()
+  const report = page.getByRole('form', { name: 'Progress report 1 (week 2)' })
+  await report.getByLabel(/Tasks assigned/).fill('Built the login API and its tests.')
+  await report.getByLabel(/Learning experience/).fill('Django REST framework and code review.')
+  await report.getByLabel(/Limitations/).fill('Slow test database at first.')
+  await report.getByRole('button', { name: 'Submit' }).click()
+  await expect(page.locator('summary', { hasText: 'Progress report 1' }).getByText('Waiting for review')).toBeVisible()
+  await shot(page, 'student-log-and-report')
+
   await login(page, 'supervisor@e2e.test')
   await page.goto('/notifications')
   await expect(page.getByText('You are the Faculty Supervisor of Ali Khan')).toBeVisible()

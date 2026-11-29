@@ -20,6 +20,13 @@ class DocumentKind(models.TextChoices):
     COMPLETION_CERTIFICATE = 'completion_certificate', 'Completion certificate'
 
 
+class ReviewStatus(models.TextChoices):
+    """The Faculty Supervisor's review of a weekly log entry or a progress report."""
+    PENDING = 'pending', 'Waiting for review'
+    ACCEPTED = 'accepted', 'Accepted'
+    NEEDS_REVISION = 'needs_revision', 'Needs revision'
+
+
 class InternshipMode(models.TextChoices):
     ON_SITE = 'on_site', 'On-site'
     REMOTE = 'remote', 'Remote'

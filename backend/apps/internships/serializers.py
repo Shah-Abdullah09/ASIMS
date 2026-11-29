@@ -4,8 +4,8 @@ from apps.accounts.models import Role, User
 from apps.documents.serializers import UploadSerializer, letter_info
 from apps.workflow.serializers import StatusChangeSerializer
 
-from .choices import DocumentKind, InternshipStatus
-from .models import Company, Internship, InternshipDocument, InternshipStatusChange
+from .choices import DocumentKind, InternshipStatus, ReviewStatus
+from .models import ActivityLogEntry, Company, Internship, InternshipDocument, InternshipStatusChange, ProgressReport
 from .workflow import available_actions
 
 
@@ -50,6 +50,47 @@ class SiteSupervisorSerializer(serializers.ModelSerializer):
                         'site_supervisor_designation': {'required': True, 'allow_blank': False}}
 
 
+REVIEW_FIELDS = ['review_status', 'review_status_label', 'review_remarks', 'reviewed_by', 'reviewed_at',
+                 'submitted_at', 'updated_at']
+
+
+class EntrySerializer(serializers.ModelSerializer):
+    """The student's text of a log entry or progress report, and the Faculty Supervisor's review of it."""
+    review_status_label = serializers.CharField(source='get_review_status_display', read_only=True)
+    reviewed_by = serializers.CharField(source='reviewed_by.full_name', read_only=True, default=None)
+
+    class Meta:
+        read_only_fields = REVIEW_FIELDS
+
+
+class ActivityLogEntrySerializer(EntrySerializer):
+    class Meta(EntrySerializer.Meta):
+        model = ActivityLogEntry
+        fields = ['id', 'week', 'tasks', *REVIEW_FIELDS]
+
+    def validate_week(self, week):
+        weeks = self.context['internship'].duration_weeks
+        if not 1 <= week <= weeks:
+            raise serializers.ValidationError(f'Choose a week from 1 to {weeks}.')
+        return week
+
+
+class ProgressReportSerializer(EntrySerializer):
+    class Meta(EntrySerializer.Meta):
+        model = ProgressReport
+        fields = ['id', 'number', 'tasks_performed', 'learning_experience', 'challenges', *REVIEW_FIELDS]
+
+    def validate_number(self, number):
+        if not 1 <= number <= 3:
+            raise serializers.ValidationError('There are three progress reports: 1, 2 and 3.')
+        return number
+
+
+class ReviewSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=[ReviewStatus.ACCEPTED, ReviewStatus.NEEDS_REVISION])
+    remarks = serializers.CharField(required=False, allow_blank=True, max_length=2000, default='')
+
+
 class InternshipStatusChangeSerializer(StatusChangeSerializer):
     class Meta(StatusChangeSerializer.Meta):
         model = InternshipStatusChange
@@ -66,6 +107,9 @@ class InternshipSerializer(serializers.ModelSerializer):
     supervisor_email = serializers.CharField(source='supervisor.email', read_only=True, default=None)
     letter = serializers.SerializerMethodField()
     documents = InternshipDocumentSerializer(many=True, read_only=True)
+    activity_log = ActivityLogEntrySerializer(many=True, read_only=True)
+    progress_reports = ProgressReportSerializer(many=True, read_only=True)
+    progress_weeks = serializers.ListField(child=serializers.IntegerField(), read_only=True)
     status_history = InternshipStatusChangeSerializer(many=True, read_only=True)
 
     class Meta:
@@ -73,7 +117,8 @@ class InternshipSerializer(serializers.ModelSerializer):
         fields = ['id', 'reference', 'status', 'status_label', 'program', 'program_name', 'semester', 'company',
                   'company_detail', 'start_date', 'duration_weeks', 'end_date', 'mode', 'supervisor_name',
                   'supervisor_email', 'site_supervisor_name', 'site_supervisor_designation', 'site_supervisor_email',
-                  'site_supervisor_phone', 'letter', 'documents', 'submitted_at', 'status_history']
+                  'site_supervisor_phone', 'letter', 'documents', 'activity_log', 'progress_reports', 'progress_weeks',
+                  'submitted_at', 'status_history']
         read_only_fields = ['status', 'submitted_at', 'site_supervisor_name', 'site_supervisor_designation',
                             'site_supervisor_email', 'site_supervisor_phone']
 

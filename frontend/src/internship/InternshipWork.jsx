@@ -5,6 +5,7 @@ import { Input } from '../common/fields.jsx'
 import FilePicker from '../common/FilePicker.jsx'
 import { checkFile, fileSize, uploadError } from '../common/files.js'
 import { DOCUMENT_KINDS } from './options.js'
+import WorkEntries from './WorkEntries.jsx'
 
 const SITE_FIELDS = ['site_supervisor_name', 'site_supervisor_designation', 'site_supervisor_email', 'site_supervisor_phone']
 
@@ -126,6 +127,7 @@ export default function InternshipWork({ request, onSaved }) {
         </div>
       )}
       {problems.length > 0 && <p className="field-error" role="alert">{problems.join(' ')}</p>}
+      {request.status === 'in_progress' && <WorkEntries request={request} onSaved={onSaved} />}
     </section>
   )
 }

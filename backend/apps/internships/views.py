@@ -27,12 +27,18 @@ from .alerts import signed_letter_ready
 from .choices import InternshipStatus
 from .letters import issue_recommendation_letter
 from .models import Company, Internship, InternshipDocument, RecommendationLetter
-from .serializers import (AssignSupervisorSerializer, CompanySerializer, DocumentUploadSerializer,
-                          InternshipSerializer, SiteSupervisorSerializer, StaffInternshipListSerializer,
-                          StaffInternshipSerializer, SubmitSerializer, SupervisorSerializer)
+from .progress import review_entry, save_entry
+from .serializers import (ActivityLogEntrySerializer, AssignSupervisorSerializer, CompanySerializer,
+                          DocumentUploadSerializer, InternshipSerializer, ProgressReportSerializer, ReviewSerializer,
+                          SiteSupervisorSerializer, StaffInternshipListSerializer, StaffInternshipSerializer,
+                          SubmitSerializer, SupervisorSerializer)
 from .workflow import DOCUMENT_STAGES, RUNNER, assign_supervisor
 
 EDITABLE = (InternshipStatus.DRAFT, InternshipStatus.RETURNED)
+DETAIL_PREFETCH = ['status_history__changed_by', 'documents', 'activity_log__reviewed_by',
+                   'progress_reports__reviewed_by']
+# The student's work during the internship, by URL: (serializer, the field that picks the entry)
+WORK = {'activity-log': (ActivityLogEntrySerializer, 'week'), 'progress-reports': (ProgressReportSerializer, 'number')}
 
 
 class StudentInternshipViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin,
@@ -47,7 +53,7 @@ class StudentInternshipViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, m
     def get_queryset(self):
         return (Internship.objects.filter(student=self.request.user)
                 .select_related('program', 'company', 'supervisor', 'letter')
-                .prefetch_related('status_history__changed_by', 'documents'))
+                .prefetch_related(*DETAIL_PREFETCH))
 
     def perform_create(self, serializer):
         internship = serializer.save()
@@ -115,6 +121,21 @@ class StudentInternshipViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, m
                 transaction.on_commit(lambda: old[0].delete(old[1]))
         return Response(self.get_serializer(self.get_object()).data)
 
+    @action(detail=True, methods=['post'], url_path=r'(?P<kind>activity-log|progress-reports)')
+    def save_work(self, request, pk=None, kind=None):
+        """Write or change a Form E week ({week, tasks}) or a Form D progress report ({number, tasks_performed,
+        learning_experience, challenges}) while the internship is in progress."""
+        internship = self.get_object()
+        if internship.status != InternshipStatus.IN_PROGRESS:
+            raise ValidationError({'detail': 'The log and progress reports are written while the internship is in '
+                                             'progress.'})
+        serializer_class, key = WORK[kind]
+        serializer = serializer_class(data=request.data, context={'internship': internship})
+        serializer.is_valid(raise_exception=True)
+        values = dict(serializer.validated_data)
+        save_entry(internship, serializer_class.Meta.model, {key: values.pop(key)}, values, request)
+        return Response(self.get_serializer(self.get_object()).data)
+
 
 class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
     """Staff work on submitted requests; each role sees what access.visible_internships gives it.
@@ -130,7 +151,7 @@ class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         qs = visible_internships(self.request.user).select_related('student__department', 'company', 'program',
                                                                    'supervisor', 'letter')
         if self.action != 'list':
-            return qs.prefetch_related('status_history__changed_by', 'documents')
+            return qs.prefetch_related(*DETAIL_PREFETCH)
         params = self.request.query_params
         if params.get('status'):
             qs = qs.filter(status=params['status'])
@@ -202,6 +223,21 @@ class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         letter = issue_recommendation_letter(letter.internship)
         record(AuditAction.RECOMMENDATION_LETTER_GENERATED, request=request, target=letter,
                internship=letter.internship_id, reference=letter.reference, regenerated=True)
+        return Response(self.get_serializer(self.get_object()).data)
+
+
+    @action(detail=True, methods=['post'],
+            url_path=r'(?P<kind>activity-log|progress-reports)/(?P<entry_id>\d+)/review')
+    def review_work(self, request, pk=None, kind=None, entry_id=None):
+        """The Faculty Supervisor accepts a log entry or progress report, or returns it for revision with
+        remarks."""
+        internship = self.get_object()
+        if internship.supervisor_id != request.user.pk:
+            raise PermissionDenied('Only the Faculty Supervisor of this internship reviews its work.')
+        entry = get_object_or_404(WORK[kind][0].Meta.model, internship=internship, pk=entry_id)
+        serializer = ReviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        review_entry(entry, serializer.validated_data['status'], serializer.validated_data['remarks'], request)
         return Response(self.get_serializer(self.get_object()).data)
 
 

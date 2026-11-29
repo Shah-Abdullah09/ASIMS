@@ -440,7 +440,8 @@ def test_student_uploads_documents_and_a_new_file_replaces_the_old(api, people, 
 
 def test_documents_are_private_to_the_student_and_staff(api, people, assigned):
     auth_as(api, people['student'])
-    doc = api.post(f'{REQUESTS}{assigned}/documents/', {'kind': 'joining_form', 'file': upload()}).json()['documents'][0]
+    saved = api.post(f'{REQUESTS}{assigned}/documents/', {'kind': 'joining_form', 'file': upload()})
+    doc = saved.json()['documents'][0]
     for who, code in [('other_student', 404), ('dic_se', 404), ('dic', 200), ('placement', 200), ('student', 200)]:
         auth_as(api, people[who])
         assert api.get(doc['download_url']).status_code == code, who
@@ -475,3 +476,87 @@ def test_internship_starts_after_the_joining_form_and_site_supervisor(api, peopl
     # documents can still be added while the internship is in progress
     later = api.post(f'{REQUESTS}{assigned}/documents/', {'kind': 'acceptance_letter', 'file': upload('ok.pdf')})
     assert later.status_code == 200 and len(later.json()['documents']) == 2
+
+
+# ---------- the weekly log (Form E), the progress reports (Form D) and their review ----------
+
+@pytest.fixture
+def started(api, people, assigned):
+    """An internship in progress (8 weeks); returns its id."""
+    auth_as(api, people['student'])
+    api.post(f'{REQUESTS}{assigned}/site-supervisor/', SITE, format='json')
+    api.post(f'{REQUESTS}{assigned}/documents/', {'kind': 'joining_form', 'file': upload()})
+    api.post(f'{REQUESTS}{assigned}/start/')
+    return assigned
+
+
+REPORT = {'number': 1, 'tasks_performed': 'Built the login API.', 'learning_experience': 'Django REST framework.',
+          'challenges': 'Slow test machine.'}
+
+
+def test_log_and_reports_wait_for_the_start(api, people, assigned):
+    auth_as(api, people['student'])
+    response = api.post(f'{REQUESTS}{assigned}/activity-log/', {'week': 1, 'tasks': 'Induction.'}, format='json')
+    assert response.status_code == 400
+
+
+def test_student_writes_the_weekly_log_and_progress_reports(api, people, started):
+    url = f'{REQUESTS}{started}'
+    first = api.post(f'{url}/activity-log/', {'week': 1, 'tasks': 'Induction.'}, format='json').json()
+    assert first['progress_weeks'] == [2, 4, 8]
+    assert [(e['week'], e['review_status']) for e in first['activity_log']] == [(1, 'pending')]
+    changed = api.post(f'{url}/activity-log/', {'week': 1, 'tasks': 'Induction and setup.'}, format='json').json()
+    assert [e['tasks'] for e in changed['activity_log']] == ['Induction and setup.']  # the same week, changed
+    for bad in [{'week': 9, 'tasks': 'x'}, {'week': 0, 'tasks': 'x'}, {'week': 2, 'tasks': ''}]:
+        assert api.post(f'{url}/activity-log/', bad, format='json').status_code == 400, bad
+
+    report = api.post(f'{url}/progress-reports/', REPORT, format='json').json()['progress_reports'][0]
+    assert (report['number'], report['learning_experience']) == (1, 'Django REST framework.')
+    assert api.post(f'{url}/progress-reports/', {**REPORT, 'number': 4}, format='json').status_code == 400
+    assert api.post(f'{url}/progress-reports/', {**REPORT, 'challenges': ''}, format='json').status_code == 400
+
+
+def test_faculty_supervisor_reviews_and_the_student_revises(api, people, started,
+                                                           django_capture_on_commit_callbacks):
+    with django_capture_on_commit_callbacks(execute=True):
+        entry = api.post(f'{REQUESTS}{started}/activity-log/', {'week': 1, 'tasks': 'Induction.'},
+                         format='json').json()['activity_log'][0]
+    assert titles(people['faculty']) == ['You are the Faculty Supervisor of Student',
+                                         'Student has started the internship',
+                                         'Student submitted the activity log for week 1']
+    review = f'{REVIEW}{started}/activity-log/{entry["id"]}/review/'
+
+    auth_as(api, people['faculty'])
+    assert [r['id'] for r in api.get(REVIEW).json()['results']] == [started]  # only their own students
+    assert api.post(review, {'status': 'needs_revision'}, format='json').status_code == 400  # remarks needed
+    with django_capture_on_commit_callbacks(execute=True):
+        returned = api.post(review, {'status': 'needs_revision', 'remarks': 'Add the tools you used.'}, format='json')
+    assert returned.json()['activity_log'][0]['review_status'] == 'needs_revision'
+    assert 'ASIMS: Your activity log for week 1 was returned for revision' in [m.subject for m in mail.outbox]
+
+    auth_as(api, people['student'])
+    api.post(f'{REQUESTS}{started}/activity-log/', {'week': 1, 'tasks': 'Induction; Git and Docker.'}, format='json')
+    auth_as(api, people['faculty'])
+    accepted = api.post(review, {'status': 'accepted'}, format='json').json()['activity_log'][0]
+    assert (accepted['review_status'], accepted['reviewed_by']) == ('accepted', 'Faculty_Supervisor')
+
+    auth_as(api, people['student'])
+    locked = api.post(f'{REQUESTS}{started}/activity-log/', {'week': 1, 'tasks': 'Changed.'}, format='json')
+    assert locked.status_code == 400  # accepted entries stay as they are
+    assert AuditLog.objects.filter(action=AuditAction.WORK_REVIEWED).count() == 2
+
+
+@pytest.mark.parametrize('who', ['dic', 'placement'])
+def test_only_the_faculty_supervisor_reviews(api, people, started, who):
+    entry = api.post(f'{REQUESTS}{started}/activity-log/', {'week': 1, 'tasks': 'Induction.'},
+                     format='json').json()['activity_log'][0]
+    auth_as(api, people[who])
+    response = api.post(f'{REVIEW}{started}/activity-log/{entry["id"]}/review/', {'status': 'accepted'},
+                        format='json')
+    assert response.status_code == 403
+
+
+def test_other_faculty_supervisors_cannot_see_the_internship(api, people, started):
+    auth_as(api, make_user(Role.FACULTY_SUPERVISOR, 'dr.other@au.edu.pk', department=people['cs']))
+    assert api.get(f'{REVIEW}{started}/').status_code == 404
+

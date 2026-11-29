@@ -38,6 +38,7 @@ class InternshipSerializer(serializers.ModelSerializer):
     company_detail = CompanySerializer(source='company', read_only=True)
     end_date = serializers.DateField(read_only=True)
     supervisor_name = serializers.CharField(source='supervisor.full_name', read_only=True, default=None)
+    supervisor_email = serializers.CharField(source='supervisor.email', read_only=True, default=None)
     letter = serializers.SerializerMethodField()
     status_history = InternshipStatusChangeSerializer(many=True, read_only=True)
 
@@ -45,7 +46,7 @@ class InternshipSerializer(serializers.ModelSerializer):
         model = Internship
         fields = ['id', 'reference', 'status', 'status_label', 'program', 'program_name', 'semester', 'company',
                   'company_detail', 'start_date', 'duration_weeks', 'end_date', 'mode', 'supervisor_name',
-                  'letter', 'submitted_at', 'status_history']
+                  'supervisor_email', 'letter', 'submitted_at', 'status_history']
         read_only_fields = ['status', 'submitted_at']
 
     staff_view = False

@@ -2,35 +2,21 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { openProtectedFile } from '../api.js'
 import { day, when } from '../common/dates.js'
+import { rejectedAt } from '../common/history.js'
+import StageProgress from '../common/StageProgress.jsx'
 import Timeline from '../common/Timeline.jsx'
 import { FeeAdjustmentFacts } from '../review/finance.jsx'
 import { ReturnedBanner } from './ApplicationWizard.jsx'
 import { historyTitle, STATUS_LABELS } from './options.js'
 import { CHAIN, isReturned } from './returned.js'
 import { useApplication } from './useApplication.js'
-import './scholarship.css'
 
 
-/** The stages of the approval chain: done, current, or still to come (or where a rejection stopped it). */
-function StageProgress({ app }) {
+/** A returned case is still in Placement verification; a rejected one stopped where it was rejected. */
+function ProgressLine({ app }) {
   const rejected = app.status === 'rejected'
-  // A returned case is still in Placement verification; a rejected one stopped where it was rejected
-  const at = isReturned(app) ? 'placement_verification'
-    : rejected ? [...app.status_history].reverse().find((h) => h.to_status === 'rejected')?.from_status : app.status
-  const index = CHAIN.indexOf(at)
-  return (
-    <ol className="stage-progress" aria-label="Approval stages">
-      {CHAIN.map((stage, i) => {
-        const state = i < index ? 'done' : i === index ? (rejected ? 'stopped' : 'current') : 'todo'
-        const note = { done: 'done', current: 'current stage', stopped: 'not approved here', todo: '' }[state]
-        return (
-          <li key={stage} className={`stage-${state}`} aria-current={state === 'current' ? 'step' : undefined}>
-            {STATUS_LABELS[stage]}{note && <span className="field-hint"> ({note})</span>}
-          </li>
-        )
-      })}
-    </ol>
-  )
+  const at = isReturned(app) ? 'placement_verification' : rejected ? rejectedAt(app.status_history) : app.status
+  return <StageProgress stages={CHAIN} labels={STATUS_LABELS} at={at} stopped={rejected} />
 }
 
 /** Where the student's application stands: the exact stage, the completion checks, the decision and the timeline. */
@@ -108,7 +94,7 @@ export default function StatusPage() {
       {app.status !== 'draft' && (
         <>
           <h2>Progress</h2>
-          <StageProgress app={app} />
+          <ProgressLine app={app} />
         </>
       )}
 

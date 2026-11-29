@@ -248,7 +248,8 @@ def test_dic_assigns_a_supervisor_of_the_department_and_can_change_them(api, peo
     assert [h.action for h in Internship.objects.get(pk=approved).status_history.all()][-1] == 'assign_supervisor'
 
     auth_as(api, people['student'])
-    assert api.get(f'{REQUESTS}{approved}/').json()['supervisor_name'] == 'Faculty_Supervisor'
+    mine = api.get(f'{REQUESTS}{approved}/').json()
+    assert (mine['supervisor_name'], mine['supervisor_email']) == ('Faculty_Supervisor', 'dr.bilal@au.edu.pk')
 
 
 def test_supervisor_must_be_of_the_students_department_and_assigned_by_its_dic(api, people, approved):

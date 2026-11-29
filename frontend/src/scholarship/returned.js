@@ -1,3 +1,5 @@
+import { lastRemarks } from '../common/history.js'
+
 /** What the student may change: everything in a draft; only what the Placement Office reopened when returned.
 The server's `unlocked` lists are the authority (null = everything). */
 export const sectionOpen = (app, key) => app.is_editable || Boolean(app.unlocked?.sections?.includes(key))
@@ -6,8 +8,7 @@ export const isReturned = (app) => app.status === 'returned'
 
 /** Placement's reason for the latest return. */
 export function returnReason(app) {
-  const last = [...(app.status_history || [])].reverse().find((h) => h.action === 'return')
-  return last?.remarks || app.review_remarks || ''
+  return lastRemarks(app.status_history || [], 'return') || app.review_remarks || ''
 }
 
 /** The approval chain in order, for the student's progress line. */

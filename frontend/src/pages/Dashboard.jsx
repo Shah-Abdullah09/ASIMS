@@ -18,10 +18,15 @@ export default function Dashboard() {
       <p>Role: {ROLE_LABELS[user.role] ?? user.role}</p>
       {user.department_name && <p>Department: {user.department_name}</p>}
       {user.role === 'student' ? (
-        <p>
-          <Link to="/scholarships">Scholarship applications</Link>: apply for the Need Based Financial Grant or
-          continue your application.
-        </p>
+        <>
+          <p>
+            <Link to="/scholarships">Scholarship applications</Link>: apply for the Need Based Financial Grant or
+            continue your application.
+          </p>
+          <p>
+            <Link to="/internships">Internship</Link>: request a recommendation letter and follow your internship.
+          </p>
+        </>
       ) : QUEUES[user.role] ? (
         <p>
           <Link to="/review">My work: {QUEUES[user.role].title}</Link>. {QUEUES[user.role].hint}

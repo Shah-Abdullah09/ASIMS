@@ -1,21 +1,31 @@
+from django.db import transaction
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.generics import ListAPIView
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.accounts.models import PLACEMENT_ROLES, Role, User
 from apps.accounts.permissions import has_role
 from apps.audit.log import record
 from apps.audit.models import AuditAction
+from apps.documents.serializers import SignedLetterSerializer
+from apps.documents.views import letter_response
 from apps.workflow.engine import WorkflowError
 from apps.workflow.serializers import ActionSerializer
 from apps.workflow.views import run_action, workflow_error
 
-from .access import STAFF_ROLES, visible_internships
+from .access import STAFF_ROLES, can_open, visible_internships
 from .choices import InternshipStatus
-from .models import Company, Internship
+from .letters import issue_recommendation_letter
+from .models import Company, Internship, RecommendationLetter
 from .serializers import (AssignSupervisorSerializer, CompanySerializer, InternshipSerializer,
                           StaffInternshipListSerializer, StaffInternshipSerializer, SubmitSerializer,
                           SupervisorSerializer)
@@ -34,7 +44,8 @@ class StudentInternshipViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, m
     http_method_names = ['get', 'post', 'patch', 'head', 'options']
 
     def get_queryset(self):
-        return (Internship.objects.filter(student=self.request.user).select_related('program', 'company')
+        return (Internship.objects.filter(student=self.request.user)
+                .select_related('program', 'company', 'supervisor', 'letter')
                 .prefetch_related('status_history__changed_by'))
 
     def perform_create(self, serializer):
@@ -73,7 +84,7 @@ class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
 
     def get_queryset(self):
         qs = visible_internships(self.request.user).select_related('student__department', 'company', 'program',
-                                                                   'supervisor')
+                                                                   'supervisor', 'letter')
         if self.action != 'list':
             return qs.prefetch_related('status_history__changed_by')
         params = self.request.query_params
@@ -107,6 +118,61 @@ class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         except WorkflowError as exc:
             return workflow_error(exc)
         return Response(self.get_serializer(self.get_object()).data)
+
+
+    # ---------- recommendation letter ----------
+
+    def _letter(self):
+        if self.request.user.role not in PLACEMENT_ROLES:
+            raise PermissionDenied('Only the Placement Office handles the recommendation letter.')
+        letter = getattr(self.get_object(), 'letter', None)
+        if letter is None:
+            raise ValidationError({'detail': 'There is no letter yet; it is generated when the request is approved.'})
+        return letter
+
+    @action(detail=True, methods=['post'], url_path='letter/signed',
+            parser_classes=[MultiPartParser, FormParser, JSONParser])
+    def signed_letter(self, request, pk=None):
+        """Placement records the date the signed letter was issued (collected by the student), optionally with its
+        scan. A new scan replaces the previous one."""
+        letter = self._letter()
+        serializer = SignedLetterSerializer(data=request.data, context={'letter': letter})
+        serializer.is_valid(raise_exception=True)
+        upload = serializer.validated_data.get('file')
+        with transaction.atomic():
+            letter.record_signed_copy(serializer.validated_data['signed_issued_on'], request.user, upload,
+                                      getattr(serializer, 'scan_type', None))
+            record(AuditAction.SIGNED_RECOMMENDATION_ISSUED, request=request, target=letter,
+                   internship=letter.internship_id, signed_issued_on=str(letter.signed_issued_on), scan=bool(upload))
+        return Response(self.get_serializer(self.get_object()).data)
+
+    @action(detail=True, methods=['post'], url_path='letter/regenerate')
+    def regenerate_letter(self, request, pk=None):
+        """Placement generates the letter again after correcting a detail, e.g. the company address; only before
+        the signed copy is issued."""
+        letter = self._letter()
+        if letter.signed_issued_on:
+            raise ValidationError({'detail': 'The signed letter has already been issued.'})
+        letter = issue_recommendation_letter(letter.internship)
+        record(AuditAction.RECOMMENDATION_LETTER_GENERATED, request=request, target=letter,
+               internship=letter.internship_id, reference=letter.reference, regenerated=True)
+        return Response(self.get_serializer(self.get_object()).data)
+
+
+class LetterDownloadView(APIView):
+    """The recommendation letter for its student or staff who can open the request: the signed scan once uploaded,
+    otherwise the PDF; staff can still ask for the generated one (?version=generated)."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={(200, '*/*'): OpenApiTypes.BINARY})
+    def get(self, request, internship_id):
+        letter = get_object_or_404(RecommendationLetter.objects.select_related('internship'),
+                                   internship_id=internship_id)
+        if not can_open(request.user, letter.internship):
+            raise NotFound()  # do not reveal that the letter exists
+        generated = request.query_params.get('version') == 'generated' and request.user.role != Role.STUDENT
+        return letter_response(letter, f'recommendation-letter-{internship_id}', generated)
 
 
 class SupervisorListView(ListAPIView):

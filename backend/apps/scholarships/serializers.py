@@ -10,6 +10,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
+from apps.documents.serializers import letter_info
 from apps.workflow.serializers import ActionSerializer as BaseActionSerializer
 from apps.workflow.serializers import StatusChangeSerializer as BaseStatusChangeSerializer
 
@@ -371,14 +372,8 @@ def award_letter_info(app, staff=False):
     letter = getattr(app, 'award_letter', None)
     if letter is None:
         return None
-    url = f'/api/v1/scholarships/award-letters/{app.pk}/'
-    info = {'reference': letter.reference, 'issued_on': letter.issued_on, 'percentage': letter.percentage,
-            'signed_issued_on': letter.signed_issued_on, 'signed_copy': bool(letter.signed_scan),
-            'download_url': url}
-    if staff:
-        info['generated_url'] = f'{url}?version=generated'
-        info['signed_scan_name'] = letter.signed_scan_original_name
-    return info
+    info = letter_info(letter, f'/api/v1/scholarships/award-letters/{app.pk}/', staff)
+    return {**info, 'percentage': letter.percentage}
 
 
 class ApplicationDetailSerializer(serializers.ModelSerializer):
@@ -628,20 +623,6 @@ class ForwardAllSerializer(serializers.Serializer):
     def validate_confirm(self, value):
         if not value:
             raise serializers.ValidationError('Confirm that every shortlisted case should go to the Director.')
-        return value
-
-
-class SignedLetterSerializer(serializers.Serializer):
-    """Placement records that the signed letter was issued; the scan of it is optional."""
-    signed_issued_on = serializers.DateField()
-    file = serializers.FileField(required=False)
-
-    def validate_signed_issued_on(self, value):
-        if value > timezone.localdate():
-            raise serializers.ValidationError('The date cannot be in the future.')
-        letter = self.context['letter']
-        if value < letter.issued_on:
-            raise serializers.ValidationError('The signed letter cannot be issued before the letter was generated.')
         return value
 
 

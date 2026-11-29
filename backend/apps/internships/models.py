@@ -12,6 +12,8 @@ from django.db.models.functions import Lower
 from django.utils import timezone
 
 from apps.accounts.models import Program
+from apps.documents.models import IssuedLetter
+from apps.documents.paths import recommendation_letter_path
 from apps.workflow.models import StatusChangeBase
 
 from .choices import MAX_WEEKS, MIN_WEEKS, InternshipMode, InternshipStatus
@@ -76,6 +78,19 @@ class Internship(models.Model):
         if self.start_date and self.duration_weeks:
             return self.start_date + timedelta(weeks=self.duration_weeks)
         return None
+
+
+class RecommendationLetter(IssuedLetter):
+    """The Internship Recommendation Letter to the company, generated when the Placement Office approves."""
+    internship = models.OneToOneField(Internship, on_delete=models.CASCADE, related_name='letter')
+    pdf = models.FileField(upload_to=recommendation_letter_path, max_length=255)
+    signed_marked_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                         related_name='marked_signed_recommendation_letters')
+    signed_scan = models.FileField(upload_to=recommendation_letter_path, max_length=255, blank=True)
+
+    @staticmethod
+    def reference_for(internship):
+        return f'ASIMS/IRL/{internship.reference}'
 
 
 class InternshipStatusChange(StatusChangeBase):

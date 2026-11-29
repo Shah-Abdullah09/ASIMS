@@ -16,3 +16,8 @@ def visible_internships(user):
     if user.role == Role.DIC and user.department_id:
         return requests.filter(student__department_id=user.department_id)
     return requests.none()
+
+
+def can_open(user, internship):
+    """The student who made the request, or staff who can see it."""
+    return internship.student_id == user.pk or visible_internships(user).filter(pk=internship.pk).exists()

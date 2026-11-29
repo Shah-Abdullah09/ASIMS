@@ -17,6 +17,7 @@ from apps.workflow.chain import Chain
 from apps.workflow.engine import Transition, Workflow, WorkflowError
 
 from .choices import InternshipStatus as S
+from .letters import issue_recommendation_letter
 from .models import Internship, InternshipStatusChange
 
 REQUIRED = {'program': 'Choose your program.', 'semester': 'Enter your semester.',
@@ -72,8 +73,18 @@ def update_internship(internship, transition, user, remarks, values):
     return []
 
 
-RUNNER = Chain(CHAIN, Internship, InternshipStatusChange, 'internship', related=('student__department',),
-               checks=CHECKS, update=update_internship)
+def after_approval(internship, user):
+    """The recommendation letter is generated as soon as the Placement Office approves."""
+    letter = issue_recommendation_letter(internship)
+    record(AuditAction.RECOMMENDATION_LETTER_GENERATED, actor=user, target=letter, internship=internship.pk,
+           reference=letter.reference)
+
+
+AFTER = {('approve', S.PLACEMENT_APPROVAL): after_approval}
+
+RUNNER = Chain(CHAIN, Internship, InternshipStatusChange, 'internship',
+               related=('student__department', 'company', 'program'), checks=CHECKS, update=update_internship,
+               after=AFTER)
 
 
 def available_actions(user, internship):

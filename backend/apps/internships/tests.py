@@ -1,6 +1,11 @@
-"""Internship requests: the student's form, the shared company list and the request chain up to approval."""
+"""Internship requests: the student's form, the shared company list, the request chain, the recommendation letter
+and the supervisor."""
+from io import BytesIO
+
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
+from pypdf import PdfReader
 from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient
 
@@ -14,6 +19,11 @@ from .workflow import RUNNER
 
 REQUESTS = '/api/v1/internships/requests/'
 COMPANIES = '/api/v1/internships/companies/'
+
+
+@pytest.fixture(autouse=True)
+def temp_media(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
 
 
 @pytest.fixture
@@ -259,3 +269,75 @@ def test_no_supervisor_before_approval(api, people, company):
     assert response.status_code == 409
     assert api.post(f'{REVIEW}{internship_id}/actions/', {'action': 'assign_supervisor'},
                     format='json').status_code == 409
+
+
+# ---------- recommendation letter ----------
+
+LETTERS = '/api/v1/internships/letters/'
+PDF = b'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF'
+
+
+def pdf_text(response):
+    return PdfReader(BytesIO(b''.join(response.streaming_content))).pages[0].extract_text()
+
+
+def test_approval_generates_the_letter_to_the_company(api, people, approved):
+    internship = Internship.objects.get(pk=approved)
+    assert internship.letter.reference == f'ASIMS/IRL/{internship.reference}'
+    assert AuditLog.objects.filter(action=AuditAction.RECOMMENDATION_LETTER_GENERATED).count() == 1
+
+    auth_as(api, people['student'])
+    letter = api.get(f'{REQUESTS}{approved}/').json()['letter']
+    assert letter['download_url'] == f'{LETTERS}{approved}/' and 'generated_url' not in letter
+    text = pdf_text(api.get(letter['download_url']))
+    for expected in ['INTERNSHIP RECOMMENDATION LETTER', 'The HR Manager', 'Systems Ltd', 'Lahore',
+                     '7th semester of', 'BS Computer Science', '8 weeks', 'on-site', '01 December 2026',
+                     internship.reference]:
+        assert expected in text, expected
+
+
+def test_letter_is_private_to_the_student_and_staff_who_see_the_request(api, people, approved):
+    for who, code in [('other_student', 404), ('dic_se', 404), ('dic', 200), ('placement', 200)]:
+        auth_as(api, people[who])
+        assert api.get(f'{LETTERS}{approved}/').status_code == code, who
+
+
+def test_placement_records_the_signed_copy_with_its_scan(api, people, approved):
+    auth_as(api, people['placement'])
+    today = timezone.localdate().isoformat()
+    scan = SimpleUploadedFile('signed.pdf', PDF, content_type='application/pdf')
+    response = api.post(f'{REVIEW}{approved}/letter/signed/', {'signed_issued_on': today, 'file': scan})
+    assert response.status_code == 200
+    letter = response.json()['letter']
+    assert letter['signed_issued_on'] == today and letter['signed_copy'] and letter['signed_scan_name'] == 'signed.pdf'
+    signed = api.get(f'{LETTERS}{approved}/')
+    assert b''.join(signed.streaming_content) == PDF
+    assert 'recommendation-letter-signed-' in signed['Content-Disposition']
+    assert api.get(f'{LETTERS}{approved}/?version=generated')['Content-Type'] == 'application/pdf'
+    assert AuditLog.objects.filter(action=AuditAction.SIGNED_RECOMMENDATION_ISSUED).count() == 1
+
+    # once signed, the letter is no longer regenerated
+    assert api.post(f'{REVIEW}{approved}/letter/regenerate/').status_code == 400
+
+
+def test_signed_copy_date_and_scan_are_checked(api, people, approved):
+    auth_as(api, people['placement'])
+    future = (timezone.localdate() + timezone.timedelta(days=1)).isoformat()
+    assert 'signed_issued_on' in api.post(f'{REVIEW}{approved}/letter/signed/', {'signed_issued_on': future}).json()
+    bad = SimpleUploadedFile('scan.pdf', b'not a pdf', content_type='application/pdf')
+    response = api.post(f'{REVIEW}{approved}/letter/signed/',
+                        {'signed_issued_on': timezone.localdate().isoformat(), 'file': bad})
+    assert response.status_code == 400 and 'file' in response.json()
+
+
+def test_placement_regenerates_the_letter_after_correcting_the_company(api, people, company, approved):
+    auth_as(api, people['placement'])
+    api.patch(f'{COMPANIES}{company.pk}/', {'contact_person': 'Ms Hina Ahmed'}, format='json')
+    assert api.post(f'{REVIEW}{approved}/letter/regenerate/').status_code == 200
+    assert 'Ms Hina Ahmed' in pdf_text(api.get(f'{LETTERS}{approved}/'))
+
+
+@pytest.mark.parametrize('who', ['dic', 'student'])
+def test_only_placement_handles_the_letter(api, people, approved, who):
+    auth_as(api, people[who])
+    assert api.post(f'{REVIEW}{approved}/letter/regenerate/').status_code == 403

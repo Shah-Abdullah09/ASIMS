@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from apps.accounts.models import Role, User
+from apps.documents.serializers import letter_info
 from apps.workflow.serializers import StatusChangeSerializer
 
 from .choices import InternshipStatus
@@ -37,14 +38,22 @@ class InternshipSerializer(serializers.ModelSerializer):
     company_detail = CompanySerializer(source='company', read_only=True)
     end_date = serializers.DateField(read_only=True)
     supervisor_name = serializers.CharField(source='supervisor.full_name', read_only=True, default=None)
+    letter = serializers.SerializerMethodField()
     status_history = InternshipStatusChangeSerializer(many=True, read_only=True)
 
     class Meta:
         model = Internship
         fields = ['id', 'reference', 'status', 'status_label', 'program', 'program_name', 'semester', 'company',
                   'company_detail', 'start_date', 'duration_weeks', 'end_date', 'mode', 'supervisor_name',
-                  'submitted_at', 'status_history']
+                  'letter', 'submitted_at', 'status_history']
         read_only_fields = ['status', 'submitted_at']
+
+    staff_view = False
+
+    def get_letter(self, obj) -> dict | None:
+        """The recommendation letter, or None before the Placement Office approves."""
+        letter = getattr(obj, 'letter', None)
+        return letter_info(letter, f'/api/v1/internships/letters/{obj.pk}/', self.staff_view) if letter else None
 
     def validate_program(self, program):
         student = self.context['request'].user
@@ -92,6 +101,7 @@ class StaffInternshipSerializer(InternshipSerializer):
     registration_id = serializers.CharField(source='student.registration_id', read_only=True, default=None)
     department_name = serializers.CharField(source='student.department.name', read_only=True, default=None)
     available_actions = serializers.SerializerMethodField()
+    staff_view = True
 
     class Meta(InternshipSerializer.Meta):
         fields = [*InternshipSerializer.Meta.fields, 'supervisor', 'student_name', 'student_email', 'registration_id',

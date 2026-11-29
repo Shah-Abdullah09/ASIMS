@@ -7,11 +7,23 @@ export const STATUS_LABELS = {
   placement_approval: 'Pending Placement approval',
   approved: 'Approved, letter issued',
   supervisor_assigned: 'Supervisor assigned',
+  in_progress: 'Internship in progress',
   rejected: 'Rejected',
 }
 
 /** The request chain in order, for the progress line. */
-export const STAGES = ['dic_review', 'placement_approval', 'approved', 'supervisor_assigned']
+export const STAGES = ['dic_review', 'placement_approval', 'approved', 'supervisor_assigned', 'in_progress']
+
+/** Where the student adds documents and the site supervisor: once the Faculty Supervisor is assigned. */
+export const WORK_STAGES = ['supervisor_assigned', 'in_progress']
+
+/** The documents the student uploads (all four are needed to complete the internship). */
+export const DOCUMENT_KINDS = [
+  { kind: 'joining_form', label: 'Joining form', hint: 'Needed to start the internship.' },
+  { kind: 'acceptance_letter', label: 'Acceptance / confirmation letter', hint: 'From the company.' },
+  { kind: 'final_report', label: 'Final internship report', hint: 'At the end of the internship.' },
+  { kind: 'completion_certificate', label: 'Completion certificate', hint: 'From the company, at the end.' },
+]
 
 export const EDITABLE = ['draft', 'returned']
 
@@ -32,6 +44,7 @@ const ACTION_LABELS = {
   approve: 'Approved, recommendation letter issued',
   reject: 'Not approved',
   assign_supervisor: 'Faculty Supervisor assigned',
+  start: 'Internship started',
 }
 
 /** One line of the history: what happened and by whom. */

@@ -34,3 +34,8 @@ def award_letter_path(instance, filename):
 def recommendation_letter_path(instance, filename):
     internship = instance.internship
     return f'internships/{internship.student_id}/{internship.pk}/letter/{system_file_name(filename)}'
+
+
+def internship_document_path(instance, filename):
+    internship = instance.internship
+    return f'internships/{internship.student_id}/{internship.pk}/{instance.kind}/{system_file_name(filename)}'

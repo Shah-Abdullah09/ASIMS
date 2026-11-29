@@ -17,7 +17,7 @@ from apps.accounts.permissions import has_role
 from apps.audit.log import record
 from apps.audit.models import AuditAction
 from apps.documents.serializers import SignedLetterSerializer
-from apps.documents.views import letter_response
+from apps.documents.views import letter_response, private_file
 from apps.workflow.engine import WorkflowError
 from apps.workflow.serializers import ActionSerializer
 from apps.workflow.views import run_action, workflow_error
@@ -26,11 +26,11 @@ from .access import STAFF_ROLES, can_open, visible_internships
 from .alerts import signed_letter_ready
 from .choices import InternshipStatus
 from .letters import issue_recommendation_letter
-from .models import Company, Internship, RecommendationLetter
-from .serializers import (AssignSupervisorSerializer, CompanySerializer, InternshipSerializer,
-                          StaffInternshipListSerializer, StaffInternshipSerializer, SubmitSerializer,
-                          SupervisorSerializer)
-from .workflow import RUNNER, assign_supervisor
+from .models import Company, Internship, InternshipDocument, RecommendationLetter
+from .serializers import (AssignSupervisorSerializer, CompanySerializer, DocumentUploadSerializer,
+                          InternshipSerializer, SiteSupervisorSerializer, StaffInternshipListSerializer,
+                          StaffInternshipSerializer, SubmitSerializer, SupervisorSerializer)
+from .workflow import DOCUMENT_STAGES, RUNNER, assign_supervisor
 
 EDITABLE = (InternshipStatus.DRAFT, InternshipStatus.RETURNED)
 
@@ -47,7 +47,7 @@ class StudentInternshipViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, m
     def get_queryset(self):
         return (Internship.objects.filter(student=self.request.user)
                 .select_related('program', 'company', 'supervisor', 'letter')
-                .prefetch_related('status_history__changed_by'))
+                .prefetch_related('status_history__changed_by', 'documents'))
 
     def perform_create(self, serializer):
         internship = serializer.save()
@@ -72,6 +72,49 @@ class StudentInternshipViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, m
             return error
         return Response(self.get_serializer(self.get_object()).data)
 
+    @action(detail=True, methods=['post'])
+    def start(self, request, pk=None):
+        """Start the internship once the joining form is uploaded and the site supervisor recorded."""
+        if error := run_action(RUNNER, self.get_object().pk, 'start', request.user, request,
+                               remarks='Joined the company.'):
+            return error
+        return Response(self.get_serializer(self.get_object()).data)
+
+    def _working(self):
+        """The request, while the student can add documents and the site supervisor."""
+        internship = self.get_object()
+        if internship.status not in DOCUMENT_STAGES:
+            raise ValidationError({'detail': 'Documents are added once your Faculty Supervisor is assigned.'})
+        return internship
+
+    @action(detail=True, methods=['post'], url_path='site-supervisor')
+    def site_supervisor(self, request, pk=None):
+        """The site supervisor at the company: name, designation, and an email or phone number."""
+        serializer = SiteSupervisorSerializer(self._working(), data=request.data)
+        serializer.is_valid(raise_exception=True)
+        internship = serializer.save()
+        record(AuditAction.INTERNSHIP_SAVED, request=request, target=internship,
+               fields=sorted(serializer.validated_data))
+        return Response(self.get_serializer(self.get_object()).data)
+
+    @action(detail=True, methods=['post'], url_path='documents',
+            parser_classes=[MultiPartParser, FormParser])
+    def upload_document(self, request, pk=None):
+        """Upload one document ({kind, file}); a new file of the same kind replaces the old one."""
+        internship = self._working()
+        serializer = DocumentUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        kind = serializer.validated_data['kind']
+        doc = internship.documents.filter(kind=kind).first() or InternshipDocument(internship=internship, kind=kind)
+        old = doc.take(serializer.validated_data['file'], serializer.scan_type, request.user)
+        with transaction.atomic():
+            doc.save()
+            record(AuditAction.DOCUMENT_UPLOADED, request=request, target=doc, internship=internship.pk, kind=kind,
+                   name=doc.original_name, replaced=bool(old))
+            if old:
+                transaction.on_commit(lambda: old[0].delete(old[1]))
+        return Response(self.get_serializer(self.get_object()).data)
+
 
 class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
     """Staff work on submitted requests; each role sees what access.visible_internships gives it.
@@ -87,7 +130,7 @@ class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         qs = visible_internships(self.request.user).select_related('student__department', 'company', 'program',
                                                                    'supervisor', 'letter')
         if self.action != 'list':
-            return qs.prefetch_related('status_history__changed_by')
+            return qs.prefetch_related('status_history__changed_by', 'documents')
         params = self.request.query_params
         if params.get('status'):
             qs = qs.filter(status=params['status'])
@@ -176,6 +219,19 @@ class LetterDownloadView(APIView):
             raise NotFound()  # do not reveal that the letter exists
         generated = request.query_params.get('version') == 'generated' and request.user.role != Role.STUDENT
         return letter_response(letter, f'recommendation-letter-{internship_id}', generated)
+
+
+class DocumentDownloadView(APIView):
+    """An internship document, for its student or staff who can open the request."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={(200, '*/*'): OpenApiTypes.BINARY})
+    def get(self, request, doc_id):
+        doc = get_object_or_404(InternshipDocument.objects.select_related('internship'), pk=doc_id)
+        if not can_open(request.user, doc.internship):
+            raise NotFound()
+        return private_file(doc.file, doc.content_type, doc.original_name)
 
 
 class SupervisorListView(ListAPIView):

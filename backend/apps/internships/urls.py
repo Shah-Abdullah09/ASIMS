@@ -11,5 +11,6 @@ router.register('internships/companies', views.CompanyViewSet, basename='interns
 urlpatterns = [
     path('internships/supervisors/', views.SupervisorListView.as_view(), name='internship-supervisors'),
     path('internships/letters/<int:internship_id>/', views.LetterDownloadView.as_view(), name='internship-letter'),
+    path('internships/documents/<int:doc_id>/', views.DocumentDownloadView.as_view(), name='internship-document'),
     path('', include(router.urls)),
 ]

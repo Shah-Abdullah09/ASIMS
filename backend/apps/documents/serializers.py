@@ -4,7 +4,16 @@ from rest_framework import serializers
 from .validation import inspect_upload
 
 
-class SignedLetterSerializer(serializers.Serializer):
+class UploadSerializer(serializers.Serializer):
+    """An uploaded file, checked by its real content; the result is kept in `scan_type` for UploadedFile.take()."""
+    file = serializers.FileField()
+
+    def validate_file(self, upload):
+        self.scan_type = inspect_upload(upload)  # errors show under "file"
+        return upload
+
+
+class SignedLetterSerializer(UploadSerializer):
     """Placement records that the signed letter was issued; the scan of it is optional."""
     signed_issued_on = serializers.DateField()
     file = serializers.FileField(required=False)
@@ -15,10 +24,6 @@ class SignedLetterSerializer(serializers.Serializer):
         if value < self.context['letter'].issued_on:
             raise serializers.ValidationError('The signed letter cannot be issued before the letter was generated.')
         return value
-
-    def validate_file(self, upload):
-        self.scan_type = inspect_upload(upload)  # checked by its real content; errors show under "file"
-        return upload
 
 
 def letter_info(letter, url, staff=False):

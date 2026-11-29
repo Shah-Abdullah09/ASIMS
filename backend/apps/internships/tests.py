@@ -397,3 +397,81 @@ def test_student_hears_when_the_signed_letter_is_ready(api, people, approved):
     for _ in range(2):  # recording it again does not repeat the notice
         api.post(f'{REVIEW}{approved}/letter/signed/', {'signed_issued_on': timezone.localdate().isoformat()})
     assert titles(people['student']).count('Your signed recommendation letter is ready') == 1
+
+
+# ---------- documents, site supervisor and the start of the internship ----------
+
+SITE = {'site_supervisor_name': 'Mr Bilal Ahmed', 'site_supervisor_designation': 'Engineering Manager',
+        'site_supervisor_email': 'bilal@systems.example', 'site_supervisor_phone': ''}
+
+
+def upload(name='joining.pdf', content=PDF):
+    return SimpleUploadedFile(name, content, content_type='application/pdf')
+
+
+@pytest.fixture
+def assigned(api, people, approved):
+    """A request with its Faculty Supervisor assigned; returns its id."""
+    faculty = make_user(Role.FACULTY_SUPERVISOR, 'dr.amna@au.edu.pk', department=people['cs'])
+    auth_as(api, people['dic'])
+    api.post(f'{REVIEW}{approved}/supervisor/', {'supervisor': faculty.pk}, format='json')
+    people['faculty'] = faculty
+    return approved
+
+
+def test_documents_wait_for_the_faculty_supervisor(api, people, approved):
+    auth_as(api, people['student'])
+    response = api.post(f'{REQUESTS}{approved}/documents/', {'kind': 'joining_form', 'file': upload()})
+    assert response.status_code == 400
+    assert api.post(f'{REQUESTS}{approved}/site-supervisor/', SITE, format='json').status_code == 400
+
+
+def test_student_uploads_documents_and_a_new_file_replaces_the_old(api, people, assigned):
+    auth_as(api, people['student'])
+    url = f'{REQUESTS}{assigned}/documents/'
+    assert api.post(url, {'kind': 'joining_form', 'file': upload('first.pdf')}).status_code == 200
+    documents = api.post(url, {'kind': 'joining_form', 'file': upload('second.pdf')}).json()['documents']
+    assert [(d['kind'], d['original_name']) for d in documents] == [('joining_form', 'second.pdf')]
+    bad = api.post(url, {'kind': 'joining_form', 'file': upload('fake.pdf', b'not a pdf')})
+    assert bad.status_code == 400 and 'file' in bad.json()
+    assert api.post(url, {'kind': 'passport', 'file': upload()}).status_code == 400
+    assert AuditLog.objects.filter(action=AuditAction.DOCUMENT_UPLOADED).count() == 2
+
+
+def test_documents_are_private_to_the_student_and_staff(api, people, assigned):
+    auth_as(api, people['student'])
+    doc = api.post(f'{REQUESTS}{assigned}/documents/', {'kind': 'joining_form', 'file': upload()}).json()['documents'][0]
+    for who, code in [('other_student', 404), ('dic_se', 404), ('dic', 200), ('placement', 200), ('student', 200)]:
+        auth_as(api, people[who])
+        assert api.get(doc['download_url']).status_code == code, who
+
+
+def test_site_supervisor_needs_a_name_and_designation(api, people, assigned):
+    auth_as(api, people['student'])
+    response = api.post(f'{REQUESTS}{assigned}/site-supervisor/', {**SITE, 'site_supervisor_designation': ''},
+                       format='json')
+    assert response.status_code == 400 and 'site_supervisor_designation' in response.json()
+    saved = api.post(f'{REQUESTS}{assigned}/site-supervisor/', SITE, format='json').json()
+    assert saved['site_supervisor_name'] == 'Mr Bilal Ahmed'
+
+
+def test_internship_starts_after_the_joining_form_and_site_supervisor(api, people, assigned,
+                                                                      django_capture_on_commit_callbacks):
+    auth_as(api, people['student'])
+    early = api.post(f'{REQUESTS}{assigned}/start/')
+    assert early.status_code == 400 and set(early.json()) == {'joining_form', 'site_supervisor'}
+
+    api.post(f'{REQUESTS}{assigned}/site-supervisor/', SITE, format='json')
+    api.post(f'{REQUESTS}{assigned}/documents/', {'kind': 'joining_form', 'file': upload()})
+    with django_capture_on_commit_callbacks(execute=True):
+        started = api.post(f'{REQUESTS}{assigned}/start/')
+    assert started.status_code == 200 and started.json()['status'] == 'in_progress'
+    assert started.json()['status_history'][-1]['action'] == 'start'
+    for who in ['faculty', 'dic']:
+        assert 'Student has started the internship' in titles(people[who]), who
+    assert titles(people['dic_se']) == []
+    assert titles(people['student'])[-1].endswith('has started: your internship is in progress')
+
+    # documents can still be added while the internship is in progress
+    later = api.post(f'{REQUESTS}{assigned}/documents/', {'kind': 'acceptance_letter', 'file': upload('ok.pdf')})
+    assert later.status_code == 200 and len(later.json()['documents']) == 2

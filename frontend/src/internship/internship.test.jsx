@@ -11,7 +11,8 @@ const COMPANY = { id: 3, name: 'Systems Ltd', address: 'Software Technology Park
 const DRAFT = { id: 9, reference: 'INT-2026-0009', status: 'draft', status_label: 'Draft', program: 7,
   program_name: 'BS Computer Science', semester: null, company: null, company_detail: null, start_date: null,
   duration_weeks: null, end_date: null, mode: '', supervisor_name: null, supervisor_email: null, letter: null,
-  submitted_at: null, status_history: [] }
+  site_supervisor_name: '', site_supervisor_designation: '', site_supervisor_email: '', site_supervisor_phone: '',
+  documents: [], submitted_at: null, status_history: [] }
 const history = (action, from, to, remarks = '', role = 'Student') => ({ action, from_status: from, to_status: to,
   remarks, changed_by: 'X', changed_by_role: role, changed_at: '2026-11-20T10:00:00Z' })
 
@@ -197,4 +198,39 @@ test('Placement records the signed letter and can regenerate it before', async (
   expect(screen.queryByRole('button', { name: 'Regenerate letter' })).not.toBeInTheDocument()
   expect(screen.queryByRole('form', { name: 'Faculty Supervisor' })).not.toBeInTheDocument() // the DIC's job
 })
+
+
+test('the student records the site supervisor, uploads the joining form and starts the internship', async () => {
+  const assigned = { ...DRAFT, status: 'supervisor_assigned', semester: 7, company: 3, company_detail: COMPANY,
+    start_date: '2026-12-01', duration_weeks: 8, mode: 'on_site', supervisor_name: 'Dr Amna',
+    supervisor_email: 'amna@au.edu.pk', status_history: [history('submit', 'draft', 'dic_review')] }
+  let current = assigned
+  mockApi([
+    ['GET', '/internships/requests/9/', () => current],
+    ['POST', '/internships/requests/9/site-supervisor/', (body) => (current = { ...current, ...body })],
+    ['POST', '/internships/requests/9/documents/', () => (current = { ...current, documents: [{ id: 1,
+      kind: 'joining_form', kind_label: 'Joining form', original_name: 'joining.pdf', size: 2048,
+      uploaded_at: '2026-12-01T09:00:00Z', download_url: '/api/v1/internships/documents/1/' }] })],
+    ['POST', '/internships/requests/9/start/', () => (current = { ...current, status: 'in_progress' })],
+  ])
+  renderAt('/internships/9')
+  const site = await screen.findByRole('form', { name: 'Site supervisor' }, { timeout: 4000 })
+  await userEvent.type(within(site).getByLabelText(/^Name/), 'Mr Bilal Ahmed')
+  await userEvent.type(within(site).getByLabelText(/^Designation/), 'Engineering Manager')
+  await userEvent.type(within(site).getByLabelText(/^Phone/), '0300-1234567')
+  await userEvent.click(within(site).getByRole('button', { name: 'Save site supervisor' }))
+  expect(calls.find((c) => c.url.includes('/site-supervisor/')).body).toEqual({ site_supervisor_name: 'Mr Bilal Ahmed',
+    site_supervisor_designation: 'Engineering Manager', site_supervisor_email: '', site_supervisor_phone: '0300-1234567' })
+
+  const joining = screen.getByRole('listitem', { name: 'Joining form' })
+  await userEvent.upload(within(joining).getByTestId('Upload Joining form'),
+    new File(['%PDF-1.4'], 'joining.pdf', { type: 'application/pdf' }))
+  expect(await within(joining).findByText('joining.pdf')).toBeInTheDocument()
+  const sent = calls.find((c) => c.url.includes('/documents/')).body
+  expect(sent.get('kind')).toBe('joining_form')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Start internship' }))
+  expect(await screen.findByText('Internship in progress', { selector: '.chip' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Start internship' })).not.toBeInTheDocument()
+}, 15_000)
 

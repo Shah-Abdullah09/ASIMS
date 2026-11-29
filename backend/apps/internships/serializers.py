@@ -1,11 +1,11 @@
 from rest_framework import serializers
 
 from apps.accounts.models import Role, User
-from apps.documents.serializers import letter_info
+from apps.documents.serializers import UploadSerializer, letter_info
 from apps.workflow.serializers import StatusChangeSerializer
 
-from .choices import InternshipStatus
-from .models import Company, Internship, InternshipStatusChange
+from .choices import DocumentKind, InternshipStatus
+from .models import Company, Internship, InternshipDocument, InternshipStatusChange
 from .workflow import available_actions
 
 
@@ -25,6 +25,31 @@ class CompanySerializer(serializers.ModelSerializer):
         return value
 
 
+class InternshipDocumentSerializer(serializers.ModelSerializer):
+    kind_label = serializers.CharField(source='get_kind_display', read_only=True)
+    download_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = InternshipDocument
+        fields = ['id', 'kind', 'kind_label', 'original_name', 'content_type', 'size', 'uploaded_at', 'download_url']
+
+    def get_download_url(self, obj) -> str:
+        return f'/api/v1/internships/documents/{obj.pk}/'
+
+
+class DocumentUploadSerializer(UploadSerializer):
+    kind = serializers.ChoiceField(choices=DocumentKind.choices)
+
+
+class SiteSupervisorSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Internship
+        fields = ['site_supervisor_name', 'site_supervisor_designation', 'site_supervisor_email',
+                  'site_supervisor_phone']
+        extra_kwargs = {'site_supervisor_name': {'required': True, 'allow_blank': False},
+                        'site_supervisor_designation': {'required': True, 'allow_blank': False}}
+
+
 class InternshipStatusChangeSerializer(StatusChangeSerializer):
     class Meta(StatusChangeSerializer.Meta):
         model = InternshipStatusChange
@@ -40,14 +65,17 @@ class InternshipSerializer(serializers.ModelSerializer):
     supervisor_name = serializers.CharField(source='supervisor.full_name', read_only=True, default=None)
     supervisor_email = serializers.CharField(source='supervisor.email', read_only=True, default=None)
     letter = serializers.SerializerMethodField()
+    documents = InternshipDocumentSerializer(many=True, read_only=True)
     status_history = InternshipStatusChangeSerializer(many=True, read_only=True)
 
     class Meta:
         model = Internship
         fields = ['id', 'reference', 'status', 'status_label', 'program', 'program_name', 'semester', 'company',
                   'company_detail', 'start_date', 'duration_weeks', 'end_date', 'mode', 'supervisor_name',
-                  'supervisor_email', 'letter', 'submitted_at', 'status_history']
-        read_only_fields = ['status', 'submitted_at']
+                  'supervisor_email', 'site_supervisor_name', 'site_supervisor_designation', 'site_supervisor_email',
+                  'site_supervisor_phone', 'letter', 'documents', 'submitted_at', 'status_history']
+        read_only_fields = ['status', 'submitted_at', 'site_supervisor_name', 'site_supervisor_designation',
+                            'site_supervisor_email', 'site_supervisor_phone']
 
     staff_view = False
 

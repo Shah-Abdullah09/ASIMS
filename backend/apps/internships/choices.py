@@ -8,7 +8,16 @@ class InternshipStatus(models.TextChoices):
     PLACEMENT_APPROVAL = 'placement_approval', 'Pending Placement approval'
     APPROVED = 'approved', 'Approved, letter issued'
     SUPERVISOR_ASSIGNED = 'supervisor_assigned', 'Supervisor assigned'
+    IN_PROGRESS = 'in_progress', 'Internship in progress'
     REJECTED = 'rejected', 'Rejected'
+
+
+class DocumentKind(models.TextChoices):
+    """The documents the student uploads; all four are needed before the internship is completed."""
+    JOINING_FORM = 'joining_form', 'Joining form'
+    ACCEPTANCE_LETTER = 'acceptance_letter', 'Acceptance / confirmation letter'
+    FINAL_REPORT = 'final_report', 'Final internship report'
+    COMPLETION_CERTIFICATE = 'completion_certificate', 'Completion certificate'
 
 
 class InternshipMode(models.TextChoices):

@@ -5,7 +5,8 @@ import { day, when } from '../common/dates.js'
 import { lastRemarks, rejectedAt } from '../common/history.js'
 import StageProgress from '../common/StageProgress.jsx'
 import Timeline from '../common/Timeline.jsx'
-import { MODE_OPTIONS, STAGES, STATUS_LABELS, historyTitle } from './options.js'
+import InternshipWork from './InternshipWork.jsx'
+import { MODE_OPTIONS, STAGES, STATUS_LABELS, WORK_STAGES, historyTitle } from './options.js'
 
 /** Where the stage line stands: a returned request is back with the stage that returned it, a rejected one stopped
  * where it was rejected. */
@@ -79,6 +80,7 @@ export default function InternshipStatus() {
           <p>{request.supervisor_name} ({request.supervisor_email}). Contact your supervisor before the internship starts.</p>
         </section>
       )}
+      {WORK_STAGES.includes(request.status) && <InternshipWork request={request} onSaved={setRequest} />}
 
       <h2>Request</h2>
       <dl className="facts">

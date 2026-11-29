@@ -5,6 +5,30 @@ from django.utils import timezone
 from .paths import stored_name
 
 
+class UploadedFile(models.Model):
+    """A file someone uploaded, stored under a random name. Each kind of file adds the link to its case, the
+    `file` field (its upload folder) and `uploaded_by` (its reverse name)."""
+    original_name = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=50)
+    size = models.PositiveIntegerField(help_text='Bytes')
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        abstract = True
+
+    def take(self, upload, scan_type, user):
+        """Put a checked upload (`scan_type` is the (content type, extension) found by inspect_upload) into this
+        record. Returns the replaced file as (storage, name), to delete once the change is committed, or None."""
+        old = (self.file.storage, self.file.name) if self.pk and self.file else None
+        content_type, ext = scan_type
+        self.original_name = upload.name[:255]
+        upload.name = stored_name(ext)
+        self.file = upload
+        self.content_type, self.size = content_type, upload.size
+        self.uploaded_by, self.uploaded_at = user, timezone.now()
+        return old
+
+
 class IssuedLetter(models.Model):
     """A letter ASIMS generates as a PDF and the Placement Office signs and stamps by hand. The office records when
     the signed copy was issued and may upload its scan, which the student then gets instead of the PDF.

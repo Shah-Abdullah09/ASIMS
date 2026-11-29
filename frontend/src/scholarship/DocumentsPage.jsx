@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, apiUpload, openProtectedFile } from '../api.js'
-import { ACCEPT, checkFile, fileSize, MAX_MB, uploadError } from '../common/files.js'
+import FilePicker from '../common/FilePicker.jsx'
+import { checkFile, fileSize, MAX_MB, uploadError } from '../common/files.js'
 import { LockedBanner, StepNav } from './ApplicationWizard.jsx'
 import { isReturned, slotOpen } from './returned.js'
 import { useApplication } from './useApplication.js'
@@ -13,24 +14,6 @@ const KIND = {
 }
 
 /** Hidden file input behind a normal button. */
-export function FilePicker({ label, onPick, disabled, ariaLabel }) {
-  const input = useRef(null)
-  return (
-    <>
-      <button type="button" className="secondary" disabled={disabled} aria-label={ariaLabel}
-        onClick={() => input.current.click()}>
-        {label}
-      </button>
-      <input ref={input} type="file" accept={ACCEPT} hidden data-testid={ariaLabel}
-        onChange={(e) => {
-          const file = e.target.files[0]
-          e.target.value = '' // allow choosing the same file again
-          if (file) onPick(file)
-        }} />
-    </>
-  )
-}
-
 const REVIEW = { verified: 'Verified', needs_clarification: 'Needs clarification' }
 
 function Slot({ entry, editable, returned, appId, onChanged }) {

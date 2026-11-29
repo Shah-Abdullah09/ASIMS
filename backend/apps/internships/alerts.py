@@ -15,6 +15,7 @@ STUDENT_PHRASE = {
     S.PLACEMENT_APPROVAL: 'is with the Placement Office for approval',
     S.APPROVED: 'was approved: your recommendation letter is ready',
     S.SUPERVISOR_ASSIGNED: 'has a Faculty Supervisor',
+    S.IN_PROGRESS: 'has started: your internship is in progress',
     S.REJECTED: 'was not approved',
 }
 # Stages the student is also emailed about
@@ -32,6 +33,8 @@ def request_moved(internship, change, actor):
     body = change.remarks if change.action not in ('submit', 'resubmit') else ''
     notify([student], f'Your internship request {internship.reference} {phrase}', body, student_link(internship),
            email=change.to_status in STUDENT_EMAIL)
+    if change.to_status == S.IN_PROGRESS:
+        internship_started(internship)
     role = QUEUE_ROLE.get(change.to_status)
     if role is None:
         return
@@ -41,6 +44,16 @@ def request_moved(internship, change, actor):
     notify(staff, f'Internship request {internship.reference} is waiting for you ({label})',
            f'{student.full_name} ({where}) at {internship.company.name} has reached {label} and is in your ASIMS '
            'queue.', f'/internships/review/{internship.pk}')
+
+
+def internship_started(internship):
+    """The Faculty Supervisor and the DIC of the department hear that the student has joined the company."""
+    student = internship.student
+    people = [internship.supervisor, *staff_with_role(Role.DIC, student.department_id)]
+    notify(people, f'{student.full_name} has started the internship',
+           f'{student.full_name} ({internship.reference}) joined {internship.company.name} for '
+           f'{internship.duration_weeks} weeks from {internship.start_date:%d %B %Y}. Site supervisor: '
+           f'{internship.site_supervisor_name}, {internship.site_supervisor_designation}.')
 
 
 def supervisor_assigned(internship, supervisor, replaced):

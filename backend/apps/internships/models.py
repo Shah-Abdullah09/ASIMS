@@ -12,11 +12,11 @@ from django.db.models.functions import Lower
 from django.utils import timezone
 
 from apps.accounts.models import Program
-from apps.documents.models import IssuedLetter
-from apps.documents.paths import recommendation_letter_path
+from apps.documents.models import IssuedLetter, UploadedFile
+from apps.documents.paths import internship_document_path, recommendation_letter_path
 from apps.workflow.models import StatusChangeBase
 
-from .choices import Duration, InternshipMode, InternshipStatus
+from .choices import DocumentKind, Duration, InternshipMode, InternshipStatus
 
 
 class Company(models.Model):
@@ -54,6 +54,11 @@ class Internship(models.Model):
     # The Faculty Supervisor (a teacher of the student's department) assigned by the DIC
     supervisor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                    related_name='supervised_internships')
+    # The site supervisor at the company (no account), named on Forms C, D and E
+    site_supervisor_name = models.CharField(max_length=150, blank=True)
+    site_supervisor_designation = models.CharField(max_length=150, blank=True)
+    site_supervisor_email = models.EmailField(blank=True)
+    site_supervisor_phone = models.CharField(max_length=30, blank=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -90,6 +95,22 @@ class RecommendationLetter(IssuedLetter):
     @staticmethod
     def reference_for(internship):
         return f'ASIMS/IRL/{internship.reference}'
+
+
+class InternshipDocument(UploadedFile):
+    """One of the student's internship documents; a new upload of the same kind replaces it."""
+    internship = models.ForeignKey(Internship, on_delete=models.CASCADE, related_name='documents')
+    kind = models.CharField(max_length=30, choices=DocumentKind.choices)
+    file = models.FileField(upload_to=internship_document_path, max_length=255)
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                    related_name='uploaded_internship_documents')
+
+    class Meta:
+        ordering = ['uploaded_at']
+        constraints = [models.UniqueConstraint(fields=['internship', 'kind'], name='one_document_per_kind')]
+
+    def __str__(self):
+        return f'{self.get_kind_display()} - {self.original_name}'
 
 
 class InternshipStatusChange(StatusChangeBase):

@@ -23,6 +23,7 @@ from apps.workflow.serializers import ActionSerializer
 from apps.workflow.views import run_action, workflow_error
 
 from .access import STAFF_ROLES, can_open, visible_internships
+from .alerts import signed_letter_ready
 from .choices import InternshipStatus
 from .letters import issue_recommendation_letter
 from .models import Company, Internship, RecommendationLetter
@@ -140,10 +141,12 @@ class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         serializer.is_valid(raise_exception=True)
         upload = serializer.validated_data.get('file')
         with transaction.atomic():
-            letter.record_signed_copy(serializer.validated_data['signed_issued_on'], request.user, upload,
-                                      getattr(serializer, 'scan_type', None))
+            first = letter.record_signed_copy(serializer.validated_data['signed_issued_on'], request.user, upload,
+                                              getattr(serializer, 'scan_type', None))
             record(AuditAction.SIGNED_RECOMMENDATION_ISSUED, request=request, target=letter,
                    internship=letter.internship_id, signed_issued_on=str(letter.signed_issued_on), scan=bool(upload))
+            if first:
+                signed_letter_ready(letter.internship)
         return Response(self.get_serializer(self.get_object()).data)
 
     @action(detail=True, methods=['post'], url_path='letter/regenerate')

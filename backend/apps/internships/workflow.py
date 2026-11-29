@@ -16,6 +16,7 @@ from apps.audit.models import AuditAction
 from apps.workflow.chain import Chain
 from apps.workflow.engine import Transition, Workflow, WorkflowError
 
+from .alerts import request_moved, supervisor_assigned
 from .choices import InternshipStatus as S
 from .letters import issue_recommendation_letter
 from .models import Internship, InternshipStatusChange
@@ -84,7 +85,7 @@ AFTER = {('approve', S.PLACEMENT_APPROVAL): after_approval}
 
 RUNNER = Chain(CHAIN, Internship, InternshipStatusChange, 'internship',
                related=('student__department', 'company', 'program'), checks=CHECKS, update=update_internship,
-               after=AFTER)
+               after=AFTER, on_moved=request_moved)
 
 
 def available_actions(user, internship):
@@ -113,6 +114,7 @@ def assign_supervisor(internship_id, supervisor, user, request=None):
         internship.save(update_fields=['supervisor', 'updated_at'])
         record(AuditAction.SUPERVISOR_ASSIGNED, request=request, actor=user, target=internship,
                supervisor=supervisor.pk, previous=previous)
+        supervisor_assigned(internship, supervisor, replaced=previous is not None)
         if internship.status == S.APPROVED:
             RUNNER.perform(internship.pk, 'assign_supervisor', user, request=request,
                            remarks=f'Faculty Supervisor: {supervisor.full_name}')

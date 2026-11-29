@@ -3,6 +3,7 @@ and the supervisor."""
 from io import BytesIO
 
 import pytest
+from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from pypdf import PdfReader
@@ -12,6 +13,7 @@ from rest_framework.test import APIClient
 from apps.accounts.models import Department, Program, Role
 from apps.accounts.tests import auth_as, make_user
 from apps.audit.models import AuditAction, AuditLog
+from apps.notifications.models import Notification
 from apps.workflow.engine import WorkflowError
 
 from .models import Company, Internship
@@ -341,3 +343,56 @@ def test_placement_regenerates_the_letter_after_correcting_the_company(api, peop
 def test_only_placement_handles_the_letter(api, people, approved, who):
     auth_as(api, people[who])
     assert api.post(f'{REVIEW}{approved}/letter/regenerate/').status_code == 403
+
+
+# ---------- notifications ----------
+
+def titles(user):
+    return [n.title for n in Notification.objects.filter(recipient=user).order_by('pk')]
+
+
+def emailed(user):
+    return [m.subject for m in mail.outbox if m.to == [user.email]]
+
+
+def test_each_queue_and_the_student_hear_about_the_request(api, people, company,
+                                                           django_capture_on_commit_callbacks):
+    with django_capture_on_commit_callbacks(execute=True):
+        internship_id = submitted(api, people, company)
+    reference = Internship.objects.get(pk=internship_id).reference
+    assert titles(people['dic']) == [f'Internship request {reference} is waiting for you (Submitted to DIC)']
+    assert emailed(people['dic']) == [f'ASIMS: Internship request {reference} is waiting for you (Submitted to DIC)']
+    assert titles(people['dic_se']) == []
+    assert titles(people['student']) == [f'Your internship request {reference} is with your DIC']
+    assert emailed(people['student']) == []  # in the app only until a decision
+
+    with django_capture_on_commit_callbacks(execute=True):
+        RUNNER.perform(internship_id, 'forward', people['dic'])
+        RUNNER.perform(internship_id, 'approve', people['placement'])
+    assert titles(people['placement']) == [
+        f'Internship request {reference} is waiting for you (Pending Placement approval)']
+    assert titles(people['dic'])[-1] == f'Internship request {reference} is waiting for you (Approved, letter issued)'
+    assert emailed(people['student']) == [
+        f'ASIMS: Your internship request {reference} was approved: your recommendation letter is ready']
+
+
+def test_supervisor_and_student_hear_about_the_assignment(api, people, approved,
+                                                          django_capture_on_commit_callbacks):
+    first = make_user(Role.FACULTY_SUPERVISOR, 'dr.amna@au.edu.pk', department=people['cs'])
+    second = make_user(Role.FACULTY_SUPERVISOR, 'dr.bilal@au.edu.pk', department=people['cs'])
+    auth_as(api, people['dic'])
+    with django_capture_on_commit_callbacks(execute=True):
+        api.post(f'{REVIEW}{approved}/supervisor/', {'supervisor': first.pk}, format='json')
+        api.post(f'{REVIEW}{approved}/supervisor/', {'supervisor': second.pk}, format='json')
+    assert titles(first) == titles(second) == ['You are the Faculty Supervisor of Student']
+    reference = Internship.objects.get(pk=approved).reference
+    assert titles(people['student'])[-2:] == [f'Your internship request {reference} has a Faculty Supervisor',
+                                              'Your Faculty Supervisor has changed']
+    assert 'dr.bilal@au.edu.pk' in Notification.objects.filter(recipient=people['student']).order_by('pk').last().body
+
+
+def test_student_hears_when_the_signed_letter_is_ready(api, people, approved):
+    auth_as(api, people['placement'])
+    for _ in range(2):  # recording it again does not repeat the notice
+        api.post(f'{REVIEW}{approved}/letter/signed/', {'signed_issued_on': timezone.localdate().isoformat()})
+    assert titles(people['student']).count('Your signed recommendation letter is ready') == 1

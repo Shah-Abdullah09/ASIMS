@@ -1,16 +1,20 @@
 """The internship request chain:
 
-Draft -> Submitted to DIC -> Pending Placement approval -> Approved, letter issued. The DIC forwards the request or
-returns it to the student; the Placement Office approves, returns or rejects it. A returned request is corrected
-and submitted to the DIC again. A rejection ends it.
+Draft -> Submitted to DIC -> Pending Placement approval -> Approved, letter issued -> Supervisor assigned. The DIC
+forwards the request or returns it to the student; the Placement Office approves, returns or rejects it; the DIC
+then assigns a Faculty Supervisor of the student's department. A returned request is corrected and submitted to
+the DIC again. A rejection ends it.
 
 The Administrator sees every stage but takes only the Placement Office actions."""
+from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from apps.accounts.models import PLACEMENT_ROLES as PLACEMENT, Role
+from apps.audit.log import record
+from apps.audit.models import AuditAction
 from apps.workflow.chain import Chain
-from apps.workflow.engine import Transition, Workflow
+from apps.workflow.engine import Transition, Workflow, WorkflowError
 
 from .choices import InternshipStatus as S
 from .models import Internship, InternshipStatusChange
@@ -38,6 +42,8 @@ TRANSITIONS = [
     Transition('approve', 'Approve', S.PLACEMENT_APPROVAL, S.APPROVED, PLACEMENT),
     Transition('return', 'Return to student', S.PLACEMENT_APPROVAL, S.RETURNED, PLACEMENT, remarks_required=True),
     Transition('reject', 'Reject', S.PLACEMENT_APPROVAL, S.REJECTED, PLACEMENT, remarks_required=True),
+    Transition('assign_supervisor', 'Assign supervisor', S.APPROVED, S.SUPERVISOR_ASSIGNED, (Role.DIC,),
+               scope=own_department),
 ]
 
 CHAIN = Workflow(TRANSITIONS, S.choices)
@@ -50,7 +56,13 @@ def check_complete(internship):
         raise ValidationError(missing)
 
 
-CHECKS = {('submit', S.DRAFT): check_complete, ('resubmit', S.RETURNED): check_complete}
+def check_supervisor(internship):
+    if internship.supervisor_id is None:
+        raise ValidationError({'supervisor': 'Choose the Faculty Supervisor first.'})
+
+
+CHECKS = {('submit', S.DRAFT): check_complete, ('resubmit', S.RETURNED): check_complete,
+          ('assign_supervisor', S.APPROVED): check_supervisor}
 
 
 def update_internship(internship, transition, user, remarks, values):
@@ -62,3 +74,34 @@ def update_internship(internship, transition, user, remarks, values):
 
 RUNNER = Chain(CHAIN, Internship, InternshipStatusChange, 'internship', related=('student__department',),
                checks=CHECKS, update=update_internship)
+
+
+def available_actions(user, internship):
+    return [t.info() for t in CHAIN.available(user, internship, internship.status)]
+
+
+# The supervisor is chosen once the letter is issued, and can be changed later
+SUPERVISOR_STAGES = (S.APPROVED, S.SUPERVISOR_ASSIGNED)
+
+
+def assign_supervisor(internship_id, supervisor, user, request=None):
+    """The DIC assigns the Faculty Supervisor, or changes them later. The first assignment moves the request to
+    "Supervisor assigned"; every assignment is audited."""
+    with transaction.atomic():
+        internship = (Internship.objects.select_for_update(of=('self',)).select_related('student')
+                      .get(pk=internship_id))
+        if user.role != Role.DIC or not own_department(user, internship):
+            raise WorkflowError("Only the DIC of the student's department can assign the supervisor.", 'forbidden')
+        if internship.status not in SUPERVISOR_STAGES:
+            raise WorkflowError(f'This request is at "{internship.get_status_display()}", so a supervisor cannot be '
+                                'assigned yet.', 'stage_conflict')
+        if supervisor.department_id != internship.student.department_id:
+            raise ValidationError({'supervisor': "Choose a Faculty Supervisor of the student's department."})
+        previous = internship.supervisor_id
+        internship.supervisor = supervisor
+        internship.save(update_fields=['supervisor', 'updated_at'])
+        record(AuditAction.SUPERVISOR_ASSIGNED, request=request, actor=user, target=internship,
+               supervisor=supervisor.pk, previous=previous)
+        if internship.status == S.APPROVED:
+            RUNNER.perform(internship.pk, 'assign_supervisor', user, request=request,
+                           remarks=f'Faculty Supervisor: {supervisor.full_name}')

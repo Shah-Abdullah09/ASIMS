@@ -38,6 +38,7 @@ class AuditAction(models.TextChoices):
     COMPANY_CHANGED = 'company_changed', 'Company added or changed'
     INTERNSHIP_CREATED = 'internship_created', 'Internship request started'
     INTERNSHIP_SAVED = 'internship_saved', 'Internship request saved'
+    SUPERVISOR_ASSIGNED = 'supervisor_assigned', 'Faculty supervisor assigned'
     WORKFLOW_ACTION = 'workflow_action', 'Workflow action'
 
 

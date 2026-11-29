@@ -5,8 +5,10 @@ from . import views
 
 router = DefaultRouter()
 router.register('internships/requests', views.StudentInternshipViewSet, basename='internship-requests')
+router.register('internships/review/requests', views.StaffInternshipViewSet, basename='internship-review')
 router.register('internships/companies', views.CompanyViewSet, basename='internship-companies')
 
 urlpatterns = [
+    path('internships/supervisors/', views.SupervisorListView.as_view(), name='internship-supervisors'),
     path('', include(router.urls)),
 ]

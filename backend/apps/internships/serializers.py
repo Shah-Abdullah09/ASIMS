@@ -1,9 +1,11 @@
 from rest_framework import serializers
 
+from apps.accounts.models import Role, User
 from apps.workflow.serializers import StatusChangeSerializer
 
 from .choices import InternshipStatus
 from .models import Company, Internship, InternshipStatusChange
+from .workflow import available_actions
 
 
 class CompanySerializer(serializers.ModelSerializer):
@@ -34,13 +36,14 @@ class InternshipSerializer(serializers.ModelSerializer):
     program_name = serializers.CharField(source='program.name', read_only=True, default=None)
     company_detail = CompanySerializer(source='company', read_only=True)
     end_date = serializers.DateField(read_only=True)
+    supervisor_name = serializers.CharField(source='supervisor.full_name', read_only=True, default=None)
     status_history = InternshipStatusChangeSerializer(many=True, read_only=True)
 
     class Meta:
         model = Internship
         fields = ['id', 'reference', 'status', 'status_label', 'program', 'program_name', 'semester', 'company',
-                  'company_detail', 'start_date', 'duration_weeks', 'end_date', 'mode', 'submitted_at',
-                  'status_history']
+                  'company_detail', 'start_date', 'duration_weeks', 'end_date', 'mode', 'supervisor_name',
+                  'submitted_at', 'status_history']
         read_only_fields = ['status', 'submitted_at']
 
     def validate_program(self, program):
@@ -64,3 +67,49 @@ class InternshipSerializer(serializers.ModelSerializer):
 
 class SubmitSerializer(serializers.Serializer):
     remarks = serializers.CharField(required=False, allow_blank=True, max_length=2000, default='')
+
+
+class StaffInternshipListSerializer(serializers.ModelSerializer):
+    """One row of a staff queue."""
+    reference = serializers.CharField(read_only=True)
+    status_label = serializers.CharField(source='get_status_display', read_only=True)
+    student_name = serializers.CharField(source='student.full_name', read_only=True)
+    registration_id = serializers.CharField(source='student.registration_id', read_only=True, default=None)
+    department_name = serializers.CharField(source='student.department.name', read_only=True, default=None)
+    company_name = serializers.CharField(source='company.name', read_only=True, default=None)
+
+    class Meta:
+        model = Internship
+        fields = ['id', 'reference', 'status', 'status_label', 'student_name', 'registration_id', 'department_name',
+                  'company_name', 'start_date', 'submitted_at']
+        read_only_fields = fields
+
+
+class StaffInternshipSerializer(InternshipSerializer):
+    """A request as staff see it: the student's details and the actions open to the viewer."""
+    student_name = serializers.CharField(source='student.full_name', read_only=True)
+    student_email = serializers.CharField(source='student.email', read_only=True)
+    registration_id = serializers.CharField(source='student.registration_id', read_only=True, default=None)
+    department_name = serializers.CharField(source='student.department.name', read_only=True, default=None)
+    available_actions = serializers.SerializerMethodField()
+
+    class Meta(InternshipSerializer.Meta):
+        fields = [*InternshipSerializer.Meta.fields, 'supervisor', 'student_name', 'student_email', 'registration_id',
+                  'department_name', 'available_actions']
+        read_only_fields = fields
+
+    def get_available_actions(self, obj) -> list[dict]:
+        return available_actions(self.context['request'].user, obj)
+
+
+class SupervisorSerializer(serializers.ModelSerializer):
+    """A Faculty Supervisor the DIC can choose."""
+
+    class Meta:
+        model = User
+        fields = ['id', 'full_name', 'email']
+
+
+class AssignSupervisorSerializer(serializers.Serializer):
+    supervisor = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.filter(role=Role.FACULTY_SUPERVISOR, is_active=True))

@@ -7,6 +7,7 @@ class InternshipStatus(models.TextChoices):
     RETURNED = 'returned', 'Returned to student'
     PLACEMENT_APPROVAL = 'placement_approval', 'Pending Placement approval'
     APPROVED = 'approved', 'Approved, letter issued'
+    SUPERVISOR_ASSIGNED = 'supervisor_assigned', 'Supervisor assigned'
     REJECTED = 'rejected', 'Rejected'
 
 

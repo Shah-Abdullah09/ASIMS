@@ -10,6 +10,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
+from apps.workflow.serializers import ActionSerializer as BaseActionSerializer
 from apps.workflow.serializers import StatusChangeSerializer as BaseStatusChangeSerializer
 
 from . import models as m
@@ -578,10 +579,7 @@ class StaffApplicationDetailSerializer(ApplicationDetailSerializer):
                                      many=True).data
 
 
-class ActionSerializer(serializers.Serializer):
-    """A step along the approval chain; workflow.perform checks the rest (stage, role, remarks, percentage)."""
-    action = serializers.CharField(max_length=30)
-    remarks = serializers.CharField(required=False, allow_blank=True, max_length=2000, default='')
+class ActionSerializer(BaseActionSerializer):
     percentage = serializers.IntegerField(required=False, allow_null=True, default=None)
 
 

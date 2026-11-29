@@ -3,6 +3,12 @@ from rest_framework import serializers
 from apps.accounts.models import Role
 
 
+class ActionSerializer(serializers.Serializer):
+    """A step along a chain; the chain checks the rest (stage, role, remarks)."""
+    action = serializers.CharField(max_length=30)
+    remarks = serializers.CharField(required=False, allow_blank=True, max_length=2000, default='')
+
+
 class StatusChangeSerializer(serializers.ModelSerializer):
     """One row of a case's history. Each chain sets Meta.model to its history model and may add fields."""
     changed_by = serializers.CharField(source='changed_by.full_name', read_only=True)

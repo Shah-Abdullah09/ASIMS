@@ -34,6 +34,11 @@ class Transition:
     def allows(self, user, obj):
         return user.role in self.roles and (self.scope is None or self.scope(user, obj))
 
+    def info(self):
+        """What a screen needs to offer the action."""
+        return {'action': self.action, 'label': self.label, 'to_status': self.target,
+                'remarks_required': self.remarks_required}
+
 
 class Workflow:
     def __init__(self, transitions, stage_labels):

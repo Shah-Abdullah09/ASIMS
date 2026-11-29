@@ -50,6 +50,9 @@ class Internship(models.Model):
     duration_weeks = models.PositiveSmallIntegerField(
         null=True, blank=True, validators=[MinValueValidator(MIN_WEEKS), MaxValueValidator(MAX_WEEKS)])
     mode = models.CharField(max_length=10, choices=InternshipMode.choices, blank=True)
+    # The Faculty Supervisor (a teacher of the student's department) assigned by the DIC
+    supervisor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                   related_name='supervised_internships')
     submitted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

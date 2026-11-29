@@ -178,3 +178,84 @@ def test_only_placement_corrects_a_company(api, people, company):
 def test_other_roles_cannot_use_the_company_list(api, people):
     auth_as(api, make_user(Role.FINANCE_OFFICER))
     assert api.get(COMPANIES).status_code == 403
+
+
+# ---------- staff queues, actions and the supervisor ----------
+
+REVIEW = '/api/v1/internships/review/requests/'
+
+
+@pytest.fixture
+def approved(api, people, company):
+    """A request the Placement Office has approved; returns its id."""
+    internship_id = submitted(api, people, company)
+    RUNNER.perform(internship_id, 'forward', people['dic'])
+    RUNNER.perform(internship_id, 'approve', people['placement'])
+    return internship_id
+
+
+def test_each_role_sees_its_own_queue(api, people, company):
+    internship_id = submitted(api, people, company)
+    Internship.objects.create(student=people['other_student'])  # a draft: never in a staff queue
+    for who, expected in [('dic', [internship_id]), ('dic_se', []), ('placement', [internship_id]),
+                          ('admin', [internship_id])]:
+        auth_as(api, people[who])
+        assert [r['id'] for r in api.get(REVIEW).json()['results']] == expected, who
+    auth_as(api, people['student'])
+    assert api.get(REVIEW).status_code == 403
+
+
+def test_dic_forwards_through_the_api_and_sees_the_actions(api, people, company):
+    internship_id = submitted(api, people, company)
+    auth_as(api, people['dic'])
+    detail = api.get(f'{REVIEW}{internship_id}/').json()
+    assert [a['action'] for a in detail['available_actions']] == ['forward', 'return']
+    assert detail['student_name'] == 'Student' and detail['department_name'] == 'Computer Science'
+    moved = api.post(f'{REVIEW}{internship_id}/actions/', {'action': 'forward'}, format='json')
+    assert moved.status_code == 200 and moved.json()['status'] == 'placement_approval'
+    assert moved.json()['available_actions'] == []
+    again = api.post(f'{REVIEW}{internship_id}/actions/', {'action': 'forward'}, format='json')
+    assert again.status_code == 409
+
+
+def test_dic_assigns_a_supervisor_of_the_department_and_can_change_them(api, people, approved):
+    first = make_user(Role.FACULTY_SUPERVISOR, 'dr.amna@au.edu.pk', department=people['cs'])
+    second = make_user(Role.FACULTY_SUPERVISOR, 'dr.bilal@au.edu.pk', department=people['cs'])
+    make_user(Role.FACULTY_SUPERVISOR, 'dr.se@au.edu.pk', department=people['dic_se'].department)
+    auth_as(api, people['dic'])
+    assert [s['email'] for s in api.get('/api/v1/internships/supervisors/').json()] == [
+        'dr.amna@au.edu.pk', 'dr.bilal@au.edu.pk']
+
+    assigned = api.post(f'{REVIEW}{approved}/supervisor/', {'supervisor': first.pk}, format='json')
+    assert assigned.status_code == 200
+    assert assigned.json()['status'] == 'supervisor_assigned'
+    assert assigned.json()['supervisor_name'] == 'Faculty_Supervisor'
+    changed = api.post(f'{REVIEW}{approved}/supervisor/', {'supervisor': second.pk}, format='json')
+    assert changed.json()['supervisor'] == second.pk and changed.json()['status'] == 'supervisor_assigned'
+    assert AuditLog.objects.filter(action=AuditAction.SUPERVISOR_ASSIGNED).count() == 2
+    assert [h.action for h in Internship.objects.get(pk=approved).status_history.all()][-1] == 'assign_supervisor'
+
+    auth_as(api, people['student'])
+    assert api.get(f'{REQUESTS}{approved}/').json()['supervisor_name'] == 'Faculty_Supervisor'
+
+
+def test_supervisor_must_be_of_the_students_department_and_assigned_by_its_dic(api, people, approved):
+    outsider = make_user(Role.FACULTY_SUPERVISOR, 'dr.se@au.edu.pk', department=people['dic_se'].department)
+    insider = make_user(Role.FACULTY_SUPERVISOR, 'dr.cs@au.edu.pk', department=people['cs'])
+    auth_as(api, people['dic'])
+    wrong = api.post(f'{REVIEW}{approved}/supervisor/', {'supervisor': outsider.pk}, format='json')
+    assert wrong.status_code == 400 and 'supervisor' in wrong.json()
+    not_supervisor = api.post(f'{REVIEW}{approved}/supervisor/', {'supervisor': people['dic'].pk}, format='json')
+    assert not_supervisor.status_code == 400
+    auth_as(api, people['placement'])
+    assert api.post(f'{REVIEW}{approved}/supervisor/', {'supervisor': insider.pk}, format='json').status_code == 403
+
+
+def test_no_supervisor_before_approval(api, people, company):
+    internship_id = submitted(api, people, company)
+    supervisor = make_user(Role.FACULTY_SUPERVISOR, 'dr.cs@au.edu.pk', department=people['cs'])
+    auth_as(api, people['dic'])
+    response = api.post(f'{REVIEW}{internship_id}/supervisor/', {'supervisor': supervisor.pk}, format='json')
+    assert response.status_code == 409
+    assert api.post(f'{REVIEW}{internship_id}/actions/', {'action': 'assign_supervisor'},
+                    format='json').status_code == 409

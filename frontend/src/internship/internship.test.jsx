@@ -61,7 +61,7 @@ test('a student starts a request, adds the company and submits it to the DIC', a
 
   await userEvent.type(within(form).getByLabelText(/Semester/), '7')
   await userEvent.type(within(form).getByLabelText(/Starting date/), '2026-12-01')
-  await userEvent.type(within(form).getByLabelText(/Expected duration/), '8')
+  await userEvent.selectOptions(within(form).getByLabelText(/Duration/), '8')
   await userEvent.selectOptions(within(form).getByLabelText(/Mode/), 'on_site')
   await userEvent.type(within(form).getByLabelText('Search companies'), 'Systems')
   await userEvent.click(within(form).getByRole('button', { name: 'Search' }))

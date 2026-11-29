@@ -92,7 +92,7 @@ def test_only_one_open_request_at_a_time(api, people, company):
     assert api.post(REQUESTS, {}, format='json').status_code == 201  # a new one after a rejection
 
 
-@pytest.mark.parametrize('field, value', [('program', 'bsse'), ('duration_weeks', 5), ('duration_weeks', 27),
+@pytest.mark.parametrize('field, value', [('program', 'bsse'), ('duration_weeks', 5), ('duration_weeks', 7),
                                           ('semester', 13), ('mode', 'abroad')])
 def test_request_fields_are_checked(api, people, company, field, value):
     auth_as(api, people['student'])
@@ -295,7 +295,7 @@ def test_approval_generates_the_letter_to_the_company(api, people, approved):
     text = pdf_text(api.get(letter['download_url']))
     for expected in ['INTERNSHIP RECOMMENDATION LETTER', 'The HR Manager', 'Systems Ltd', 'Lahore',
                      '7th semester of', 'BS Computer Science', '8 weeks', 'on-site', '01 December 2026',
-                     internship.reference]:
+                     internship.reference, 'placement@aumc.edu.pk']:
         assert expected in text, expected
 
 

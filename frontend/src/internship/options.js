@@ -21,9 +21,8 @@ export const MODE_OPTIONS = [
   { value: 'hybrid', label: 'Hybrid' },
 ]
 
-// Internship policy: duration in weeks (6 weeks to 6 months)
-export const MIN_WEEKS = 6
-export const MAX_WEEKS = 26
+// Internship policy (Form C): a summer internship of 6 or 8 weeks
+export const DURATION_OPTIONS = [{ value: '6', label: '6 weeks' }, { value: '8', label: '8 weeks' }]
 
 const ACTION_LABELS = {
   submit: 'Submitted to the DIC',

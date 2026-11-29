@@ -16,7 +16,7 @@ from apps.documents.models import IssuedLetter
 from apps.documents.paths import recommendation_letter_path
 from apps.workflow.models import StatusChangeBase
 
-from .choices import MAX_WEEKS, MIN_WEEKS, InternshipMode, InternshipStatus
+from .choices import Duration, InternshipMode, InternshipStatus
 
 
 class Company(models.Model):
@@ -49,8 +49,7 @@ class Internship(models.Model):
                                                 validators=[MinValueValidator(1), MaxValueValidator(12)])
     company = models.ForeignKey(Company, null=True, blank=True, on_delete=models.PROTECT, related_name='internships')
     start_date = models.DateField(null=True, blank=True)
-    duration_weeks = models.PositiveSmallIntegerField(
-        null=True, blank=True, validators=[MinValueValidator(MIN_WEEKS), MaxValueValidator(MAX_WEEKS)])
+    duration_weeks = models.PositiveSmallIntegerField(choices=Duration.choices, null=True, blank=True)
     mode = models.CharField(max_length=10, choices=InternshipMode.choices, blank=True)
     # The Faculty Supervisor (a teacher of the student's department) assigned by the DIC
     supervisor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,

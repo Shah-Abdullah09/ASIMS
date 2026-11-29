@@ -17,5 +17,7 @@ class InternshipMode(models.TextChoices):
     HYBRID = 'hybrid', 'Hybrid'
 
 
-# Internship policy: duration in weeks (6 weeks to 6 months)
-MIN_WEEKS, MAX_WEEKS = 6, 26
+class Duration(models.IntegerChoices):
+    """Internship policy (Form C): a summer internship of 6 or 8 weeks."""
+    SIX = 6, '6 weeks'
+    EIGHT = 8, '8 weeks'

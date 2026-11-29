@@ -23,7 +23,7 @@ test('an internship request goes from the student to a Faculty Supervisor', asyn
   await expect(form.getByLabel(/^Program/)).toHaveValue(/\d+/) // prefilled from the profile
   await form.getByLabel(/^Semester/).fill('7')
   await form.getByLabel(/^Starting date/).fill('2027-01-04')
-  await form.getByLabel(/^Expected duration/).fill('8')
+  await form.getByLabel(/^Duration/).selectOption({ label: '8 weeks' })
   await form.getByLabel(/^Mode/).selectOption({ label: 'On-site' })
   await form.getByLabel('Search companies').fill('Systems')
   await form.getByRole('button', { name: 'Search' }).click()

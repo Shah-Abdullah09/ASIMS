@@ -23,7 +23,7 @@ from .models import Internship, InternshipStatusChange
 
 REQUIRED = {'program': 'Choose your program.', 'semester': 'Enter your semester.',
             'company': 'Choose the company.', 'start_date': 'Enter the starting date.',
-            'duration_weeks': 'Enter the expected duration.', 'mode': 'Choose on-site, remote or hybrid.'}
+            'duration_weeks': 'Choose 6 or 8 weeks.', 'mode': 'Choose on-site, remote or hybrid.'}
 
 
 def own_request(user, internship):

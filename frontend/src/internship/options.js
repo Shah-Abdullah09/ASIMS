@@ -37,3 +37,14 @@ const ACTION_LABELS = {
 
 /** One line of the history: what happened and by whom. */
 export const historyTitle = (h) => `${ACTION_LABELS[h.action] ?? STATUS_LABELS[h.to_status]} by ${h.changed_by_role}`
+
+/** Staff who work on internship requests, and what their queue holds (the server decides which requests). */
+export const STAFF_QUEUES = {
+  dic: 'Requests from your department: forward or return them, and assign a Faculty Supervisor once approved.',
+  placement_officer: 'Requests forwarded by the DICs: approve, return or reject them, and handle the recommendation letters.',
+  administrator: 'Every internship request at every stage. You can take the Placement Office actions.',
+}
+export const INTERNSHIP_STAFF = Object.keys(STAFF_QUEUES)
+
+/** Where the DIC chooses the Faculty Supervisor: once the letter is issued, and later to change them. */
+export const SUPERVISOR_STAGES = ['approved', 'supervisor_assigned']

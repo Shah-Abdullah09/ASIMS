@@ -16,16 +16,18 @@ const history = (action, from, to, remarks = '', role = 'Student') => ({ action,
   remarks, changed_by: 'X', changed_by_role: role, changed_at: '2026-11-20T10:00:00Z' })
 
 let calls
-function mockApi(routes) {
+let me
+function mockApi(routes, user = STUDENT) {
+  me = user
   calls = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, opts = {}) => {
     const method = opts.method || 'GET'
-    const body = opts.body ? JSON.parse(opts.body) : undefined
+    const body = typeof opts.body === 'string' ? JSON.parse(opts.body) : opts.body // JSON or an upload form
     calls.push({ method, url, body })
     const hit = routes.find(([m, part]) => m === method && url.includes(part))
     let data = {}
     if (hit) data = hit[2](body, url)
-    else if (url.includes('/auth/me/')) data = STUDENT
+    else if (url.includes('/auth/me/')) data = me
     else if (url.includes('/notifications/')) data = { count: 0, unread: 0, results: [] }
     return { ok: true, status: method === 'POST' ? 201 : 200, json: async () => data }
   })
@@ -121,3 +123,77 @@ test('students see the internship link on the dashboard', async () => {
   renderAt('/dashboard')
   expect(await screen.findByRole('link', { name: 'Internship' }, { timeout: 4000 })).toHaveAttribute('href', '/internships')
 })
+
+
+// ---------- staff ----------
+
+const DIC = { id: 20, full_name: 'Dr Kamran', role: 'dic', email: 'dic@au.edu.pk', department: 5 }
+const PLACEMENT = { id: 21, full_name: 'Sana Placement', role: 'placement_officer', email: 'po@au.edu.pk' }
+const SUBMITTED = { ...DRAFT, status: 'dic_review', semester: 7, company: 3, company_detail: COMPANY,
+  start_date: '2026-12-01', end_date: '2027-01-26', duration_weeks: 8, mode: 'on_site', supervisor: null,
+  submitted_at: '2026-11-20T10:00:00Z', student_name: 'Ali Khan', student_email: 'ali@students.au.edu.pk',
+  registration_id: '233585', department_name: 'Computer Science', status_history: [history('submit', 'draft', 'dic_review')],
+  available_actions: [{ action: 'forward', label: 'Forward to Placement Office', to_status: 'placement_approval', remarks_required: false },
+    { action: 'return', label: 'Return to student', to_status: 'returned', remarks_required: true }] }
+const LETTER = { reference: 'ASIMS/IRL/INT-2026-0009', issued_on: '2026-11-21', signed_issued_on: null, signed_copy: false,
+  download_url: '/api/v1/internships/letters/9/', generated_url: '/api/v1/internships/letters/9/?version=generated',
+  signed_scan_name: '' }
+
+test('the DIC sees the queue and forwards a request', async () => {
+  mockApi([
+    ['GET', '/internships/review/requests/9/', () => SUBMITTED],
+    ['GET', '/internships/review/requests/', () => ({ count: 1, next: null, previous: null, results: [{ id: 9,
+      reference: 'INT-2026-0009', status: 'dic_review', student_name: 'Ali Khan', registration_id: '233585',
+      department_name: 'Computer Science', company_name: 'Systems Ltd', start_date: '2026-12-01', submitted_at: '2026-11-20T10:00:00Z' }] })],
+    ['POST', '/internships/review/requests/9/actions/', () => ({ ...SUBMITTED, status: 'placement_approval', available_actions: [] })],
+  ], DIC)
+  renderAt('/dashboard')
+  await userEvent.click(await screen.findByRole('link', { name: 'Internship requests' }, { timeout: 4000 }))
+  await userEvent.click(await screen.findByRole('link', { name: 'INT-2026-0009' }))
+  const decision = await screen.findByRole('form', { name: 'Decision' })
+  expect(screen.getByText('Systems Ltd')).toBeInTheDocument()
+  await userEvent.selectOptions(within(decision).getByLabelText('Action'), 'forward')
+  await userEvent.click(within(decision).getByRole('button', { name: 'Forward to Placement Office' }))
+  expect(await within(decision).findByRole('status')).toHaveTextContent('now at "Pending Placement approval"')
+  expect(calls.find((c) => c.method === 'POST').body).toEqual({ action: 'forward', remarks: '' })
+})
+
+test('the DIC assigns a Faculty Supervisor once the letter is issued', async () => {
+  const approved = { ...SUBMITTED, status: 'approved', letter: LETTER, available_actions: [
+    { action: 'assign_supervisor', label: 'Assign supervisor', to_status: 'supervisor_assigned', remarks_required: false }] }
+  mockApi([
+    ['GET', '/internships/review/requests/9/', () => approved],
+    ['GET', '/internships/supervisors/', () => [{ id: 30, full_name: 'Dr Amna', email: 'amna@au.edu.pk' }]],
+    ['POST', '/internships/review/requests/9/supervisor/', () => ({ ...approved, status: 'supervisor_assigned',
+      supervisor: 30, supervisor_name: 'Dr Amna', supervisor_email: 'amna@au.edu.pk', available_actions: [] })],
+  ], DIC)
+  renderAt('/internships/review/9')
+  const panel = await screen.findByRole('form', { name: 'Faculty Supervisor' }, { timeout: 4000 })
+  expect(screen.getByRole('form', { name: 'Decision' })).toHaveTextContent('You have no action at this stage.')
+  await userEvent.selectOptions(await within(panel).findByLabelText('Faculty Supervisor'), '30')
+  await userEvent.click(within(panel).getByRole('button', { name: 'Assign supervisor' }))
+  expect(calls.find((c) => c.method === 'POST').body).toEqual({ supervisor: 30 })
+  expect(await screen.findByText('Dr Amna (amna@au.edu.pk)')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Change supervisor' })).toBeDisabled()
+  expect(screen.queryByRole('form', { name: 'Signed recommendation letter' })).not.toBeInTheDocument() // Placement only
+})
+
+test('Placement records the signed letter and can regenerate it before', async () => {
+  const approved = { ...SUBMITTED, status: 'approved', letter: LETTER, available_actions: [] }
+  mockApi([
+    ['GET', '/internships/review/requests/9/', () => approved],
+    ['POST', '/internships/review/requests/9/letter/regenerate/', () => approved],
+    ['POST', '/internships/review/requests/9/letter/signed/', () => ({ ...approved,
+      letter: { ...LETTER, signed_issued_on: '2026-11-22' } })],
+  ], PLACEMENT)
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  renderAt('/internships/review/9')
+  await userEvent.click(await screen.findByRole('button', { name: 'Regenerate letter' }, { timeout: 4000 }))
+  expect(calls.some((c) => c.url.includes('/letter/regenerate/'))).toBe(true)
+  const signed = screen.getByRole('form', { name: 'Signed recommendation letter' })
+  await userEvent.click(within(signed).getByRole('button', { name: 'Record signed letter' }))
+  expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Regenerate letter' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('form', { name: 'Faculty Supervisor' })).not.toBeInTheDocument() // the DIC's job
+})
+

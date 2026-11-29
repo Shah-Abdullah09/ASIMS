@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
+import { fieldError } from '../common/convert.js'
 
-const fieldError = (err, key) => (err?.data?.[key] ? [].concat(err.data[key]).join(' ') : '')
 
 /** Ask for a reset link. The reply is the same whether or not the account exists. */
 export function ForgotPassword() {
@@ -19,7 +19,7 @@ export function ForgotPassword() {
       const res = await api('/auth/password/forgot/', { method: 'POST', body: { email }, auth: false })
       setMessage(res.detail)
     } catch (err) {
-      setError(err.status === 429 ? 'Too many requests. Please wait a while and try again.' : fieldError(err, 'email') || err.message)
+      setError(err.status === 429 ? 'Too many requests. Please wait a while and try again.' : fieldError(err.data, 'email') || err.message)
     } finally {
       setBusy(false)
     }
@@ -68,7 +68,7 @@ export function ResetPassword() {
       const res = await api('/auth/password/reset/', { method: 'POST', body: { token, new_password: password }, auth: false })
       setDone(res.detail)
     } catch (err) {
-      setError(fieldError(err, 'new_password') || err.message)
+      setError(fieldError(err.data, 'new_password') || err.message)
     } finally {
       setBusy(false)
     }
@@ -133,7 +133,7 @@ export function ChangePassword() {
       setPassword('')
       setConfirm('')
     } catch (err) {
-      setErrors({ current: fieldError(err, 'current_password'), password: fieldError(err, 'new_password'),
+      setErrors({ current: fieldError(err.data, 'current_password'), password: fieldError(err.data, 'new_password'),
         detail: err.data?.current_password || err.data?.new_password ? '' : err.message })
     } finally {
       setBusy(false)

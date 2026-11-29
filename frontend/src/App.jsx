@@ -7,6 +7,9 @@ import { AuditLogPage, ManageCycles, ManageDepartments, ManagePrograms } from '.
 import InternshipForm from './internship/InternshipForm.jsx'
 import InternshipHome from './internship/InternshipHome.jsx'
 import InternshipStatus from './internship/InternshipStatus.jsx'
+import { INTERNSHIP_STAFF } from './internship/options.js'
+import StaffQueue from './internship/StaffQueue.jsx'
+import StaffRequest from './internship/StaffRequest.jsx'
 import ManageUsers from './manage/ManageUsers.jsx'
 import ReportsPage from './reports/ReportsPage.jsx'
 import Dashboard from './pages/Dashboard.jsx'
@@ -78,6 +81,8 @@ export default function App() {
         <Route path="/scholarships/:id/status" element={<RequireAuth role="student"><StatusPage /></RequireAuth>} />
         <Route path="/scholarships/:id/:step" element={<RequireAuth role="student"><ApplicationWizard /></RequireAuth>} />
         <Route path="/internships" element={<RequireAuth role="student"><InternshipHome /></RequireAuth>} />
+        <Route path="/internships/review" element={<RequireAuth role={INTERNSHIP_STAFF}><StaffQueue /></RequireAuth>} />
+        <Route path="/internships/review/:id" element={<RequireAuth role={INTERNSHIP_STAFF}><StaffRequest /></RequireAuth>} />
         <Route path="/internships/:id" element={<RequireAuth role="student"><InternshipStatus /></RequireAuth>} />
         <Route path="/internships/:id/edit" element={<RequireAuth role="student"><InternshipForm /></RequireAuth>} />
         <Route path="/review" element={<RequireAuth role={STAFF}><ReviewList /></RequireAuth>} />

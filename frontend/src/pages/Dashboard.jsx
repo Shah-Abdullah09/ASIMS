@@ -1,5 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../AuthContext.jsx'
+import { STAFF_QUEUES } from '../internship/options.js'
 import { QUEUES, REPORT_ROLES } from '../review/roles.js'
 import { ROLE_LABELS } from '../roles.js'
 
@@ -31,8 +32,11 @@ export default function Dashboard() {
         <p>
           <Link to="/review">My work: {QUEUES[user.role].title}</Link>. {QUEUES[user.role].hint}
         </p>
-      ) : (
+      ) : !STAFF_QUEUES[user.role] && (
         <p>Your role-specific tools will appear here as each module is built.</p>
+      )}
+      {STAFF_QUEUES[user.role] && (
+        <p><Link to="/internships/review">Internship requests</Link>. {STAFF_QUEUES[user.role]}</p>
       )}
       {REPORT_ROLES.includes(user.role) && (
         <p><Link to="/reports">Scholarship reports</Link>: figures by stage and department{user.role === 'placement_officer' || user.role === 'administrator' ? ', CSV download' : ''}.</p>

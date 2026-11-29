@@ -1,0 +1,146 @@
+import { useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { api } from '../api.js'
+import { useAuth } from '../AuthContext.jsx'
+import { fieldError } from '../common/convert.js'
+import { day, when } from '../common/dates.js'
+import DecisionForm from '../common/DecisionForm.jsx'
+import LetterPanel from '../common/LetterPanel.jsx'
+import Timeline from '../common/Timeline.jsx'
+import { PLACEMENT } from '../review/roles.js'
+import { MODE_OPTIONS, STATUS_LABELS, SUPERVISOR_STAGES, historyTitle } from './options.js'
+
+/** The DIC chooses the Faculty Supervisor of the student's department, or changes them later. */
+function SupervisorPanel({ request, onSaved }) {
+  const [people, setPeople] = useState(null)
+  const [chosen, setChosen] = useState(String(request.supervisor ?? ''))
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    api('/internships/supervisors/').then(setPeople).catch((err) => setError(err.message))
+  }, [])
+
+  async function save(e) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      onSaved(await api(`/internships/review/requests/${request.id}/supervisor/`,
+        { method: 'POST', body: { supervisor: Number(chosen) } }))
+    } catch (err) {
+      setError(fieldError(err.data, 'supervisor') || err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="decision-panel" onSubmit={save} aria-label="Faculty Supervisor">
+      <h2>Faculty Supervisor</h2>
+      <p>{request.supervisor_name ? `${request.supervisor_name} (${request.supervisor_email})` : 'Not assigned yet.'}</p>
+      {people?.length === 0 ? (
+        <p className="field-hint">Your department has no Faculty Supervisor yet: ask the Administrator to add one.</p>
+      ) : (
+        <>
+          <div className="field">
+            <label htmlFor="supervisor">Faculty Supervisor</label>
+            <select id="supervisor" value={chosen} onChange={(e) => setChosen(e.target.value)} required>
+              <option value="">Select</option>
+              {(people || []).map((p) => <option key={p.id} value={p.id}>{p.full_name} ({p.email})</option>)}
+            </select>
+          </div>
+          <button type="submit" disabled={busy || !chosen || chosen === String(request.supervisor ?? '')}>
+            {request.supervisor ? 'Change supervisor' : 'Assign supervisor'}
+          </button>
+        </>
+      )}
+      {error && <p className="field-error" role="alert">{error}</p>}
+    </form>
+  )
+}
+
+function Facts({ items }) {
+  return <dl className="facts">{items.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '—'}</dd></div>)}</dl>
+}
+
+/** One internship request for staff: the request and the student, the decision, the supervisor and the letter. */
+export default function StaffRequest() {
+  const { id } = useParams()
+  const { user } = useAuth()
+  const [request, setRequest] = useState(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    api(`/internships/review/requests/${id}/`).then(setRequest).catch((err) => setError(err.message))
+  }, [id])
+
+  if (!request) return <main className="sch-page">{error ? <p className="field-error" role="alert">{error}</p> : <p>Loading...</p>}</main>
+  const { letter, company_detail: company } = request
+  const isPlacement = PLACEMENT.includes(user.role)
+
+  async function regenerate() {
+    if (!window.confirm('Generate the letter again from the current details?')) return
+    try {
+      setRequest(await api(`/internships/review/requests/${id}/letter/regenerate/`, { method: 'POST' }))
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  // The supervisor is chosen in its own panel, not as a plain decision
+  const actions = request.available_actions.filter((a) => a.action !== 'assign_supervisor')
+  const header = (
+    <>
+      <h2>Decision</h2>
+      <p>Current stage: <span className={`chip chip-${request.status}`}>{STATUS_LABELS[request.status]}</span></p>
+    </>
+  )
+  return (
+    <main className="sch-page">
+      <p className="crumbs"><Link to="/internships/review">Internship requests</Link> / {request.reference}</p>
+      <h1>{request.student_name}</h1>
+      <p className="field-hint">{request.reference} · {request.department_name} · submitted {when(request.submitted_at)}</p>
+      {error && <p className="field-error" role="alert">{error}</p>}
+      <div className="review-layout">
+        <div>
+          <section className="review-section" aria-labelledby="student">
+            <h2 id="student">Student</h2>
+            <Facts items={[['Name', request.student_name], ['Registration ID', request.registration_id],
+              ['Email', request.student_email], ['Department', request.department_name],
+              ['Program', request.program_name], ['Semester', request.semester]]} />
+          </section>
+          <section className="review-section" aria-labelledby="internship">
+            <h2 id="internship">Internship</h2>
+            <Facts items={[['Company', company?.name], ['Address', company?.address],
+              ['Contact person', company?.contact_person], ['Phone', company?.contact_phone],
+              ['Email', company?.contact_email], ['Starting date', day(request.start_date)],
+              ['Expected end', day(request.end_date)], ['Duration', `${request.duration_weeks} weeks`],
+              ['Mode', MODE_OPTIONS.find((m) => m.value === request.mode)?.label]]} />
+          </section>
+          {letter && (
+            <section className="review-section" aria-label="Recommendation letter">
+              <h2>Recommendation letter</h2>
+              <LetterPanel letter={letter} signUrl={`/internships/review/requests/${id}/letter/signed/`}
+                canSign={isPlacement} onSaved={setRequest} name="Signed recommendation letter">
+                {isPlacement && !letter.signed_issued_on && (
+                  <button type="button" className="secondary" onClick={regenerate}>Regenerate letter</button>
+                )}
+              </LetterPanel>
+            </section>
+          )}
+        </div>
+        <div className="review-side">
+          <DecisionForm actions={actions} stages={STATUS_LABELS} header={header} onSaved={setRequest}
+            submit={(body) => api(`/internships/review/requests/${id}/actions/`, { method: 'POST', body })}>
+            <h3>History</h3>
+            <Timeline history={request.status_history} title={historyTitle} stages={STATUS_LABELS} showWho />
+          </DecisionForm>
+          {user.role === 'dic' && SUPERVISOR_STAGES.includes(request.status) && (
+            <SupervisorPanel key={request.supervisor ?? 'none'} request={request} onSaved={setRequest} />
+          )}
+        </div>
+      </div>
+    </main>
+  )
+}

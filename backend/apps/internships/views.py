@@ -26,12 +26,13 @@ from .access import STAFF_ROLES, can_open, visible_internships
 from .alerts import signed_letter_ready
 from .choices import InternshipStatus, ReviewStatus
 from .letters import issue_recommendation_letter
-from .models import Company, Internship, InternshipDocument, RecommendationLetter
+from .models import Company, FinalDeadline, Internship, InternshipDocument, RecommendationLetter
 from .progress import review_entry, save_entry
 from .serializers import (ActivityLogEntrySerializer, AssignSupervisorSerializer, CompanySerializer,
-                          DocumentUploadSerializer, InternshipSerializer, ProgressReportSerializer, ReviewSerializer,
-                          SiteSupervisorSerializer, StaffInternshipListSerializer, StaffInternshipSerializer,
-                          SubmitSerializer, SupervisorSerializer)
+                          DocumentUploadSerializer, FinalDeadlineSerializer, InternshipSerializer,
+                          ProgressReportSerializer, ReviewSerializer, SiteSupervisorSerializer,
+                          StaffInternshipListSerializer, StaffInternshipSerializer, SubmitSerializer,
+                          SupervisorSerializer)
 from .workflow import DOCUMENT_STAGES, RUNNER, assign_supervisor
 
 EDITABLE = (InternshipStatus.DRAFT, InternshipStatus.RETURNED)
@@ -283,6 +284,29 @@ class SupervisorListView(ListAPIView):
     def get_queryset(self):
         return User.objects.filter(role=Role.FACULTY_SUPERVISOR, is_active=True,
                                    department_id=self.request.user.department_id).order_by('full_name')
+
+
+class FinalDeadlineViewSet(viewsets.ModelViewSet):
+    """The Administrator sets the final internship deadline of each year."""
+
+    permission_classes = [has_role(Role.ADMINISTRATOR)]
+    serializer_class = FinalDeadlineSerializer
+    queryset = FinalDeadline.objects.all()
+    pagination_class = None
+
+    def _audit(self, deadline, change):
+        record(AuditAction.DEADLINE_CHANGED, request=self.request, target=deadline, change=change, year=deadline.year,
+               due_on=str(deadline.due_on))
+
+    def perform_create(self, serializer):
+        self._audit(serializer.save(), 'created')
+
+    def perform_update(self, serializer):
+        self._audit(serializer.save(), 'updated')
+
+    def perform_destroy(self, instance):
+        self._audit(instance, 'deleted')
+        instance.delete()
 
 
 class CompanyViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.UpdateModelMixin,

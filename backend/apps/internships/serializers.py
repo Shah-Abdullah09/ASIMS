@@ -5,7 +5,9 @@ from apps.documents.serializers import UploadSerializer, letter_info
 from apps.workflow.serializers import StatusChangeSerializer
 
 from .choices import DocumentKind, InternshipStatus, ReviewStatus
-from .models import ActivityLogEntry, Company, Internship, InternshipDocument, InternshipStatusChange, ProgressReport
+from .deadlines import schedule
+from .models import (ActivityLogEntry, Company, FinalDeadline, Internship, InternshipDocument, InternshipStatusChange,
+                     ProgressReport)
 from .workflow import available_actions
 
 
@@ -110,6 +112,7 @@ class InternshipSerializer(serializers.ModelSerializer):
     activity_log = ActivityLogEntrySerializer(many=True, read_only=True)
     progress_reports = ProgressReportSerializer(many=True, read_only=True)
     progress_weeks = serializers.ListField(child=serializers.IntegerField(), read_only=True)
+    schedule = serializers.SerializerMethodField()
     status_history = InternshipStatusChangeSerializer(many=True, read_only=True)
 
     class Meta:
@@ -118,11 +121,15 @@ class InternshipSerializer(serializers.ModelSerializer):
                   'company_detail', 'start_date', 'duration_weeks', 'end_date', 'mode', 'supervisor_name',
                   'supervisor_email', 'site_supervisor_name', 'site_supervisor_designation', 'site_supervisor_email',
                   'site_supervisor_phone', 'letter', 'documents', 'activity_log', 'progress_reports', 'progress_weeks',
-                  'submitted_at', 'status_history']
+                  'schedule', 'submitted_at', 'status_history']
         read_only_fields = ['status', 'submitted_at', 'site_supervisor_name', 'site_supervisor_designation',
                             'site_supervisor_email', 'site_supervisor_phone']
 
     staff_view = False
+
+    def get_schedule(self, obj) -> list[dict]:
+        """Due dates of the log, the progress reports and the final documents, once the internship has started."""
+        return schedule(obj) if obj.status == InternshipStatus.IN_PROGRESS else []
 
     def get_letter(self, obj) -> dict | None:
         """The recommendation letter, or None before the Placement Office approves."""
@@ -146,6 +153,19 @@ class InternshipSerializer(serializers.ModelSerializer):
         student = self.context['request'].user
         validated.setdefault('program', student.program)  # prefilled from the student's profile
         return Internship.objects.create(student=student, **validated)
+
+
+class FinalDeadlineSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FinalDeadline
+        fields = ['id', 'year', 'due_on']
+
+    def validate(self, attrs):
+        year = attrs.get('year', getattr(self.instance, 'year', None))
+        due_on = attrs.get('due_on', getattr(self.instance, 'due_on', None))
+        if year and due_on and due_on.year not in (year, year + 1):
+            raise serializers.ValidationError({'due_on': f'Choose a date in {year} or early {year + 1}.'})
+        return attrs
 
 
 class SubmitSerializer(serializers.Serializer):

@@ -85,6 +85,20 @@ def work_reviewed(internship, entry):
            entry.review_remarks, student_link(internship), email=not accepted)
 
 
+def overdue_reminder(internship, items):
+    """The student is reminded of overdue work (in the app and by email)."""
+    lines = '\n'.join(f'- {item["title"]} (due {item["due_on"]:%d %B %Y})' for item in items)
+    notify([internship.student], f'Reminder: {len(items)} internship item(s) overdue',
+           f'These are past their due date:\n{lines}', student_link(internship))
+
+
+def review_reminder(internship, entries):
+    """The Faculty Supervisor is reminded of work waiting for review for more than a week."""
+    notify([internship.supervisor], f'Reminder: {len(entries)} item(s) of {internship.student.full_name} '
+           'waiting for your review', f'{internship.reference}: ' + ', '.join(e.title for e in entries) + '.',
+           f'/internships/review/{internship.pk}')
+
+
 def signed_letter_ready(internship):
     notify([internship.student], 'Your signed recommendation letter is ready',
            'The Placement Office has signed your recommendation letter. Collect it from the Placement Office; the '

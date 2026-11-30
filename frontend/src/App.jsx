@@ -3,7 +3,7 @@ import logo from './assets/au-logo.png'
 import { useAuth } from './AuthContext.jsx'
 import NotificationBell from './notifications/NotificationBell.jsx'
 import NotificationsPage from './notifications/NotificationsPage.jsx'
-import { AuditLogPage, ManageCycles, ManageDepartments, ManagePrograms } from './manage/ManageRecords.jsx'
+import { AuditLogPage, ManageCycles, ManageDeadlines, ManageDepartments, ManagePrograms } from './manage/ManageRecords.jsx'
 import InternshipForm from './internship/InternshipForm.jsx'
 import InternshipHome from './internship/InternshipHome.jsx'
 import InternshipStatus from './internship/InternshipStatus.jsx'
@@ -71,6 +71,7 @@ export default function App() {
         <Route path="/manage/departments" element={<RequireAuth role="administrator"><ManageDepartments /></RequireAuth>} />
         <Route path="/manage/programs" element={<RequireAuth role="administrator"><ManagePrograms /></RequireAuth>} />
         <Route path="/manage/cycles" element={<RequireAuth role="administrator"><ManageCycles /></RequireAuth>} />
+        <Route path="/manage/deadlines" element={<RequireAuth role="administrator"><ManageDeadlines /></RequireAuth>} />
         <Route path="/manage/audit" element={<RequireAuth role="administrator"><AuditLogPage /></RequireAuth>} />
         <Route path="/reports" element={<RequireAuth role={REPORT_ROLES}><ReportsPage /></RequireAuth>} />
         <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />

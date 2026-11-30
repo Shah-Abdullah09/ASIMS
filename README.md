@@ -49,6 +49,9 @@ and scans; without it, PDFs with text are still checked.
 Emails print in the backend console unless `EMAIL_HOST` is set in `.env`. For testing,
 `python manage.py password_link <email>` prints a reset link (`--invite` for an invitation link).
 
+Reminders: run `python manage.py send_reminders` once a day (Windows Task Scheduler or cron). It reminds students
+of overdue internship work and Faculty Supervisors of work waiting for review, each at most once a week.
+
 ## Run the frontend
 ```
 cd frontend

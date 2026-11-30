@@ -40,6 +40,19 @@ class Company(models.Model):
         return self.name
 
 
+class FinalDeadline(models.Model):
+    """The date the final internship documents are due, set by the Administrator for each year (10 September
+    when none is set, as printed on Form E)."""
+    year = models.PositiveSmallIntegerField(unique=True)
+    due_on = models.DateField()
+
+    class Meta:
+        ordering = ['-year']
+
+    def __str__(self):
+        return f'{self.year}: {self.due_on}'
+
+
 class Internship(models.Model):
     student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='internships')
     status = models.CharField('stage', max_length=30, choices=InternshipStatus.choices,
@@ -60,6 +73,8 @@ class Internship(models.Model):
     site_supervisor_email = models.EmailField(blank=True)
     site_supervisor_phone = models.CharField(max_length=30, blank=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
+    # When the student or Faculty Supervisor was last reminded of overdue work (send_reminders)
+    reminded_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

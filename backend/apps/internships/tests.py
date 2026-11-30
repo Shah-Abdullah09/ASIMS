@@ -1,10 +1,12 @@
 """Internship requests: the student's form, the shared company list, the request chain, the recommendation letter
 and the supervisor."""
-from io import BytesIO
+from datetime import date, timedelta
+from io import BytesIO, StringIO
 
 import pytest
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.utils import timezone
 from pypdf import PdfReader
 from rest_framework.exceptions import ValidationError
@@ -16,6 +18,7 @@ from apps.audit.models import AuditAction, AuditLog
 from apps.notifications.models import Notification
 from apps.workflow.engine import WorkflowError
 
+from .deadlines import schedule
 from .models import Company, Internship
 from .workflow import RUNNER
 
@@ -569,3 +572,56 @@ def test_the_queue_counts_work_waiting_for_the_supervisor(api, people, started):
     assert api.get(REVIEW).json()['results'][0]['to_review'] == 2
     api.post(f'{REVIEW}{started}/progress-reports/{report["id"]}/review/', {'status': 'accepted'}, format='json')
     assert api.get(REVIEW).json()['results'][0]['to_review'] == 1
+
+
+# ---------- deadlines and reminders ----------
+
+def schedule_of(internship_id, today):
+    return {item['key']: item for item in schedule(Internship.objects.get(pk=internship_id), today)}
+
+
+def test_due_dates_of_the_log_reports_and_final_documents(api, people, started):
+    items = schedule_of(started, date(2026, 12, 20))  # started 1 December 2026, 8 weeks
+    assert items['report-1']['due_on'] == date(2026, 12, 14)  # end of week 2
+    assert items['report-3']['due_on'] == date(2027, 1, 25)  # end of week 8
+    assert items['week-1']['due_on'] == date(2026, 12, 14)  # 7 days after week 1 ends
+    assert items['final_report']['due_on'] == date(2026, 9, 10)  # 10 September of the start year by default
+    assert [k for k, item in items.items() if item['overdue']] == ['report-1', 'week-1', 'final_report',
+                                                                    'completion_certificate']
+    api.post(f'{REQUESTS}{started}/activity-log/', {'week': 1, 'tasks': 'Induction.'}, format='json')
+    assert schedule_of(started, date(2026, 12, 20))['week-1']['done'] is True
+
+
+def test_administrator_sets_the_final_deadline_of_a_year(api, people, started):
+    auth_as(api, people['admin'])
+    url = '/api/v1/admin/internship-deadlines/'
+    assert api.post(url, {'year': 2026, 'due_on': '2025-09-10'}, format='json').status_code == 400
+    assert api.post(url, {'year': 2026, 'due_on': '2027-02-15'}, format='json').status_code == 201
+    assert schedule_of(started, date(2027, 1, 1))['final_report']['due_on'] == date(2027, 2, 15)
+    assert AuditLog.objects.filter(action=AuditAction.DEADLINE_CHANGED).count() == 1
+    auth_as(api, people['placement'])
+    assert api.get(url).status_code == 403
+
+
+def test_the_student_sees_the_schedule_once_the_internship_has_started(api, people, started):
+    items = api.get(f'{REQUESTS}{started}/').json()['schedule']
+    assert len(items) == 3 + 8 + 2 and {'key', 'title', 'due_on', 'done', 'overdue'} <= set(items[0])
+
+
+def test_reminders_go_out_once_a_week(api, people, started, django_capture_on_commit_callbacks):
+    api.post(f'{REQUESTS}{started}/activity-log/', {'week': 1, 'tasks': 'Induction.'}, format='json')
+    Internship.objects.filter(pk=started).update(start_date=timezone.localdate() - timedelta(days=30))
+    Internship.objects.get(pk=started).activity_log.update(updated_at=timezone.now() - timedelta(days=8))
+
+    def run():
+        out = StringIO()
+        with django_capture_on_commit_callbacks(execute=True):
+            call_command('send_reminders', stdout=out)
+        return out.getvalue().strip()
+
+    assert run() == 'Reminded 1 student(s) and 1 supervisor(s).'
+    student_notice = Notification.objects.filter(recipient=people['student'], title__startswith='Reminder').get()
+    assert 'Progress report 1' in student_notice.body and 'Activity log, week 1' not in student_notice.body
+    assert titles(people['faculty'])[-1] == 'Reminder: 1 item(s) of Student waiting for your review'
+    assert any(m.subject.startswith('ASIMS: Reminder') and m.to == [people['student'].email] for m in mail.outbox)
+    assert run() == 'Reminded 0 student(s) and 0 supervisor(s).'  # not again within the week

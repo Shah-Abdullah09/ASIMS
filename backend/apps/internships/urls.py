@@ -7,6 +7,7 @@ router = DefaultRouter()
 router.register('internships/requests', views.StudentInternshipViewSet, basename='internship-requests')
 router.register('internships/review/requests', views.StaffInternshipViewSet, basename='internship-review')
 router.register('internships/companies', views.CompanyViewSet, basename='internship-companies')
+router.register('admin/internship-deadlines', views.FinalDeadlineViewSet, basename='admin-internship-deadlines')
 
 urlpatterns = [
     path('internships/supervisors/', views.SupervisorListView.as_view(), name='internship-supervisors'),

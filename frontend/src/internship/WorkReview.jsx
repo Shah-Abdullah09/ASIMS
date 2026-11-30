@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api.js'
 import { day } from '../common/dates.js'
-import { LOG_FIELDS, REPORT_FIELDS, weekStarted } from './options.js'
+import { LOG_FIELDS, REPORT_FIELDS, scheduleItem, weekStarted } from './options.js'
 import { Status } from './WorkEntries.jsx'
 
 /** The Faculty Supervisor accepts an entry or returns it for revision (remarks needed then). */
@@ -37,12 +37,12 @@ function ReviewForm({ url, title, onSaved }) {
 }
 
 /** One entry as the student wrote it; open while it waits for review. */
-function Entry({ title, fields, entry, due, reviewUrl, canReview, onSaved }) {
+function Entry({ title, fields, entry, due, item, reviewUrl, canReview, onSaved }) {
   const waiting = entry?.review_status === 'pending'
   return (
     <li className="doc-slot">
       <details className="entry" open={waiting}>
-        <summary><strong>{title}</strong> <Status entry={entry} due={due} /></summary>
+        <summary><strong>{title}</strong> <Status entry={entry} due={due} item={item} /></summary>
         {entry && (
           <>
             {fields.map((f) => (
@@ -76,7 +76,7 @@ export default function WorkReview({ request, canReview, onSaved }) {
       <ul className="doc-list">
         {request.progress_weeks.map((week, i) => (
           <Entry key={i + 1} title={`Progress report ${i + 1} (week ${week})`} fields={REPORT_FIELDS}
-            entry={reports[i + 1]} due={weekStarted(request, week)}
+            entry={reports[i + 1]} due={weekStarted(request, week)} item={scheduleItem(request, `report-${i + 1}`)}
             reviewUrl={(e) => `${base}/progress-reports/${e.id}/review/`} canReview={canReview} onSaved={onSaved} />
         ))}
       </ul>
@@ -84,6 +84,7 @@ export default function WorkReview({ request, canReview, onSaved }) {
       <ul className="doc-list">
         {weeks.map((week) => (
           <Entry key={week} title={`Week ${week}`} fields={LOG_FIELDS} entry={log[week]} due={weekStarted(request, week)}
+            item={scheduleItem(request, `week-${week}`)}
             reviewUrl={(e) => `${base}/activity-log/${e.id}/review/`} canReview={canReview} onSaved={onSaved} />
         ))}
       </ul>

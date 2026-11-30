@@ -64,6 +64,10 @@ export const INTERNSHIP_STAFF = Object.keys(STAFF_QUEUES)
 /** Whether a week of the internship has started (its log entry, and a report due that week, can be written). */
 export const weekStarted = (request, week) => addDays(request.start_date, (week - 1) * 7) <= todayIso()
 
+/** The due date of an item of the internship (`key`: report-<n>, week-<n> or a document kind), as the server
+ * schedules it: { due_on, done, overdue }, or undefined before the internship starts. */
+export const scheduleItem = (request, key) => request.schedule.find((item) => item.key === key)
+
 /** The fields of a Form E log entry and of a Form D progress report. */
 export const LOG_FIELDS = [{ name: 'tasks', label: 'Tasks performed' }]
 export const REPORT_FIELDS = [

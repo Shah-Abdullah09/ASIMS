@@ -13,7 +13,8 @@ const DRAFT = { id: 9, reference: 'INT-2026-0009', status: 'draft', status_label
   program_name: 'BS Computer Science', semester: null, company: null, company_detail: null, start_date: null,
   duration_weeks: null, end_date: null, mode: '', supervisor_name: null, supervisor_email: null, letter: null,
   site_supervisor_name: '', site_supervisor_designation: '', site_supervisor_email: '', site_supervisor_phone: '',
-  documents: [], activity_log: [], progress_reports: [], progress_weeks: [], submitted_at: null, status_history: [] }
+  documents: [], activity_log: [], progress_reports: [], progress_weeks: [], schedule: [], submitted_at: null,
+  status_history: [] }
 const history = (action, from, to, remarks = '', role = 'Student') => ({ action, from_status: from, to_status: to,
   remarks, changed_by: 'X', changed_by_role: role, changed_at: '2026-11-20T10:00:00Z' })
 
@@ -241,7 +242,8 @@ test('during the internship the student writes the weekly log and a progress rep
     start_date: addDays(todayIso(), -15), duration_weeks: 6, mode: 'on_site', progress_weeks: [2, 4, 6],
     activity_log: [{ id: 5, week: 1, tasks: 'Induction.', review_status: 'needs_revision',
       review_status_label: 'Needs revision', review_remarks: 'Name the tools you used.', reviewed_by: 'Dr Amna',
-      updated_at: '2026-12-08T09:00:00Z' }] }
+      updated_at: '2026-12-08T09:00:00Z' }],
+    schedule: [{ key: 'week-2', title: 'Activity log, week 2', due_on: '2026-12-21', done: false, overdue: true }] }
   mockApi([
     ['GET', '/internships/requests/9/', () => inProgress],
     ['POST', '/internships/requests/9/activity-log/', () => inProgress],
@@ -255,6 +257,9 @@ test('during the internship the student writes the weekly log and a progress rep
   expect([1, 2, 3, 4, 5, 6].map((w) => isOpen(`Week ${w}`))).toEqual([true, true, true, false, false, false])
   expect(screen.getAllByText('Not due yet')).toHaveLength(5) // weeks 4-6, progress reports 2 and 3 (weeks 4, 6)
   expect(isOpen('Progress report 1 (week 2)')).toBe(true)
+  const week2 = screen.getByText('Week 2', { selector: 'summary strong' }).closest('summary')
+  expect(within(week2).getByText('Overdue')).toBeInTheDocument()
+  expect(within(week2).getByText('due 21 Dec 2026')).toBeInTheDocument()
   await userEvent.clear(within(week1).getByLabelText(/Tasks performed/))
   await userEvent.type(within(week1).getByLabelText(/Tasks performed/), 'Induction; Git and Docker.')
   await userEvent.click(within(week1).getByRole('button', { name: 'Save changes' }))

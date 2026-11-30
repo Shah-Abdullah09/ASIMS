@@ -4,7 +4,7 @@ import { day } from '../common/dates.js'
 import { Input } from '../common/fields.jsx'
 import FilePicker from '../common/FilePicker.jsx'
 import { checkFile, fileSize, uploadError } from '../common/files.js'
-import { DOCUMENT_KINDS } from './options.js'
+import { DOCUMENT_KINDS, scheduleItem } from './options.js'
 import WorkEntries from './WorkEntries.jsx'
 
 const SITE_FIELDS = ['site_supervisor_name', 'site_supervisor_designation', 'site_supervisor_email', 'site_supervisor_phone']
@@ -46,7 +46,7 @@ function SiteSupervisor({ request, onSaved }) {
 }
 
 /** One kind of document: what is uploaded, and a button to upload or replace it. */
-function DocumentRow({ request, entry, doc, onSaved }) {
+function DocumentRow({ request, entry, doc, item, onSaved }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -71,7 +71,10 @@ function DocumentRow({ request, entry, doc, onSaved }) {
     <li className={`doc-slot${doc ? '' : ' doc-missing'}`} aria-label={entry.label}>
       <div className="doc-head">
         <strong>{entry.label}</strong>
-        <span className="field-hint">{entry.hint}</span>
+        <span className="field-hint">
+          {!doc && item?.overdue && <span className="chip chip-rejected">Overdue</span>}{' '}
+          {item ? `Due ${day(item.due_on)}.` : entry.hint}
+        </span>
       </div>
       {doc ? (
         <p>
@@ -118,7 +121,8 @@ export default function InternshipWork({ request, onSaved }) {
       <h3>Documents</h3>
       <ul className="doc-list">
         {DOCUMENT_KINDS.map((entry) => (
-          <DocumentRow key={entry.kind} request={request} entry={entry} doc={byKind[entry.kind]} onSaved={onSaved} />
+          <DocumentRow key={entry.kind} request={request} entry={entry} doc={byKind[entry.kind]}
+            item={scheduleItem(request, entry.kind)} onSaved={onSaved} />
         ))}
       </ul>
       {notStarted && (

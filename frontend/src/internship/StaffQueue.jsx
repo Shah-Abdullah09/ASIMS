@@ -61,6 +61,7 @@ export default function StaffQueue() {
                 <tr>
                   <th scope="col">Request</th><th scope="col">Student</th><th scope="col">Department</th>
                   <th scope="col">Company</th><th scope="col">Starts</th><th scope="col">Stage</th><th scope="col">Submitted</th>
+                  <th scope="col">To review</th>
                 </tr>
               </thead>
               <tbody>
@@ -73,6 +74,7 @@ export default function StaffQueue() {
                     <td>{day(r.start_date)}</td>
                     <td><span className={`chip chip-${r.status}`}>{STATUS_LABELS[r.status]}</span></td>
                     <td>{day(r.submitted_at)}</td>
+                    <td className="num">{r.to_review || '—'}</td>
                   </tr>
                 ))}
               </tbody>

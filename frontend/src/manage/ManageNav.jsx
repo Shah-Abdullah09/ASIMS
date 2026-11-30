@@ -2,6 +2,7 @@ import { NavLink } from 'react-router-dom'
 
 const PAGES = [['/manage/users', 'Users'], ['/manage/departments', 'Departments'],
   ['/manage/programs', 'Programs'], ['/manage/cycles', 'Scholarship cycles'],
+  ['/manage/deadlines', 'Internship deadlines'],
   ['/manage/audit', 'Audit log']]
 
 /** The Administrator's Manage area: one page per kind of record. */

@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
@@ -17,22 +17,29 @@ from apps.accounts.permissions import has_role
 from apps.audit.log import record
 from apps.audit.models import AuditAction
 from apps.documents.serializers import SignedLetterSerializer
-from apps.documents.views import letter_response
+from apps.documents.views import letter_response, private_file
 from apps.workflow.engine import WorkflowError
 from apps.workflow.serializers import ActionSerializer
 from apps.workflow.views import run_action, workflow_error
 
 from .access import STAFF_ROLES, can_open, visible_internships
 from .alerts import signed_letter_ready
-from .choices import InternshipStatus
+from .choices import InternshipStatus, ReviewStatus
 from .letters import issue_recommendation_letter
-from .models import Company, Internship, RecommendationLetter
-from .serializers import (AssignSupervisorSerializer, CompanySerializer, InternshipSerializer,
+from .models import Company, FinalDeadline, Internship, InternshipDocument, RecommendationLetter
+from .progress import review_entry, save_entry
+from .serializers import (ActivityLogEntrySerializer, AssignSupervisorSerializer, CompanySerializer,
+                          DocumentUploadSerializer, FinalDeadlineSerializer, InternshipSerializer,
+                          ProgressReportSerializer, ReviewSerializer, SiteSupervisorSerializer,
                           StaffInternshipListSerializer, StaffInternshipSerializer, SubmitSerializer,
                           SupervisorSerializer)
-from .workflow import RUNNER, assign_supervisor
+from .workflow import DOCUMENT_STAGES, RUNNER, assign_supervisor
 
 EDITABLE = (InternshipStatus.DRAFT, InternshipStatus.RETURNED)
+DETAIL_PREFETCH = ['status_history__changed_by', 'documents', 'activity_log__reviewed_by',
+                   'progress_reports__reviewed_by']
+# The student's work during the internship, by URL: (serializer, the field that picks the entry)
+WORK = {'activity-log': (ActivityLogEntrySerializer, 'week'), 'progress-reports': (ProgressReportSerializer, 'number')}
 
 
 class StudentInternshipViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin,
@@ -47,7 +54,7 @@ class StudentInternshipViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, m
     def get_queryset(self):
         return (Internship.objects.filter(student=self.request.user)
                 .select_related('program', 'company', 'supervisor', 'letter')
-                .prefetch_related('status_history__changed_by'))
+                .prefetch_related(*DETAIL_PREFETCH))
 
     def perform_create(self, serializer):
         internship = serializer.save()
@@ -72,6 +79,64 @@ class StudentInternshipViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, m
             return error
         return Response(self.get_serializer(self.get_object()).data)
 
+    @action(detail=True, methods=['post'])
+    def start(self, request, pk=None):
+        """Start the internship once the joining form is uploaded and the site supervisor recorded."""
+        if error := run_action(RUNNER, self.get_object().pk, 'start', request.user, request,
+                               remarks='Joined the company.'):
+            return error
+        return Response(self.get_serializer(self.get_object()).data)
+
+    def _working(self):
+        """The request, while the student can add documents and the site supervisor."""
+        internship = self.get_object()
+        if internship.status not in DOCUMENT_STAGES:
+            raise ValidationError({'detail': 'Documents are added once your Faculty Supervisor is assigned.'})
+        return internship
+
+    @action(detail=True, methods=['post'], url_path='site-supervisor')
+    def site_supervisor(self, request, pk=None):
+        """The site supervisor at the company: name, designation, and an email or phone number."""
+        serializer = SiteSupervisorSerializer(self._working(), data=request.data)
+        serializer.is_valid(raise_exception=True)
+        internship = serializer.save()
+        record(AuditAction.INTERNSHIP_SAVED, request=request, target=internship,
+               fields=sorted(serializer.validated_data))
+        return Response(self.get_serializer(self.get_object()).data)
+
+    @action(detail=True, methods=['post'], url_path='documents',
+            parser_classes=[MultiPartParser, FormParser])
+    def upload_document(self, request, pk=None):
+        """Upload one document ({kind, file}); a new file of the same kind replaces the old one."""
+        internship = self._working()
+        serializer = DocumentUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        kind = serializer.validated_data['kind']
+        doc = internship.documents.filter(kind=kind).first() or InternshipDocument(internship=internship, kind=kind)
+        old = doc.take(serializer.validated_data['file'], serializer.scan_type, request.user)
+        with transaction.atomic():
+            doc.save()
+            record(AuditAction.DOCUMENT_UPLOADED, request=request, target=doc, internship=internship.pk, kind=kind,
+                   name=doc.original_name, replaced=bool(old))
+            if old:
+                transaction.on_commit(lambda: old[0].delete(old[1]))
+        return Response(self.get_serializer(self.get_object()).data)
+
+    @action(detail=True, methods=['post'], url_path=r'(?P<kind>activity-log|progress-reports)')
+    def save_work(self, request, pk=None, kind=None):
+        """Write or change a Form E week ({week, tasks}) or a Form D progress report ({number, tasks_performed,
+        learning_experience, challenges}) while the internship is in progress."""
+        internship = self.get_object()
+        if internship.status != InternshipStatus.IN_PROGRESS:
+            raise ValidationError({'detail': 'The log and progress reports are written while the internship is in '
+                                             'progress.'})
+        serializer_class, key = WORK[kind]
+        serializer = serializer_class(data=request.data, context={'internship': internship})
+        serializer.is_valid(raise_exception=True)
+        values = dict(serializer.validated_data)
+        save_entry(internship, serializer_class.Meta.model, {key: values.pop(key)}, values, request)
+        return Response(self.get_serializer(self.get_object()).data)
+
 
 class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
     """Staff work on submitted requests; each role sees what access.visible_internships gives it.
@@ -87,13 +152,16 @@ class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         qs = visible_internships(self.request.user).select_related('student__department', 'company', 'program',
                                                                    'supervisor', 'letter')
         if self.action != 'list':
-            return qs.prefetch_related('status_history__changed_by')
+            return qs.prefetch_related(*DETAIL_PREFETCH)
         params = self.request.query_params
         if params.get('status'):
             qs = qs.filter(status=params['status'])
         if search := params.get('search', '').strip():
             qs = qs.filter(Q(student__full_name__icontains=search) | Q(student__email__icontains=search)
                            | Q(student__registration_id__icontains=search) | Q(company__name__icontains=search))
+        pending = ReviewStatus.PENDING
+        qs = qs.annotate(to_review=Count('activity_log', filter=Q(activity_log__review_status=pending), distinct=True)
+                         + Count('progress_reports', filter=Q(progress_reports__review_status=pending), distinct=True))
         return qs.order_by('-submitted_at', 'pk')
 
     @action(detail=True, methods=['post'], url_path='actions')
@@ -162,6 +230,21 @@ class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         return Response(self.get_serializer(self.get_object()).data)
 
 
+    @action(detail=True, methods=['post'],
+            url_path=r'(?P<kind>activity-log|progress-reports)/(?P<entry_id>\d+)/review')
+    def review_work(self, request, pk=None, kind=None, entry_id=None):
+        """The Faculty Supervisor accepts a log entry or progress report, or returns it for revision with
+        remarks."""
+        internship = self.get_object()
+        if internship.supervisor_id != request.user.pk:
+            raise PermissionDenied('Only the Faculty Supervisor of this internship reviews its work.')
+        entry = get_object_or_404(WORK[kind][0].Meta.model, internship=internship, pk=entry_id)
+        serializer = ReviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        review_entry(entry, serializer.validated_data['status'], serializer.validated_data['remarks'], request)
+        return Response(self.get_serializer(self.get_object()).data)
+
+
 class LetterDownloadView(APIView):
     """The recommendation letter for its student or staff who can open the request: the signed scan once uploaded,
     otherwise the PDF; staff can still ask for the generated one (?version=generated)."""
@@ -178,6 +261,19 @@ class LetterDownloadView(APIView):
         return letter_response(letter, f'recommendation-letter-{internship_id}', generated)
 
 
+class DocumentDownloadView(APIView):
+    """An internship document, for its student or staff who can open the request."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={(200, '*/*'): OpenApiTypes.BINARY})
+    def get(self, request, doc_id):
+        doc = get_object_or_404(InternshipDocument.objects.select_related('internship'), pk=doc_id)
+        if not can_open(request.user, doc.internship):
+            raise NotFound()
+        return private_file(doc.file, doc.content_type, doc.original_name)
+
+
 class SupervisorListView(ListAPIView):
     """The active Faculty Supervisors of the DIC's department."""
 
@@ -188,6 +284,29 @@ class SupervisorListView(ListAPIView):
     def get_queryset(self):
         return User.objects.filter(role=Role.FACULTY_SUPERVISOR, is_active=True,
                                    department_id=self.request.user.department_id).order_by('full_name')
+
+
+class FinalDeadlineViewSet(viewsets.ModelViewSet):
+    """The Administrator sets the final internship deadline of each year."""
+
+    permission_classes = [has_role(Role.ADMINISTRATOR)]
+    serializer_class = FinalDeadlineSerializer
+    queryset = FinalDeadline.objects.all()
+    pagination_class = None
+
+    def _audit(self, deadline, change):
+        record(AuditAction.DEADLINE_CHANGED, request=self.request, target=deadline, change=change, year=deadline.year,
+               due_on=str(deadline.due_on))
+
+    def perform_create(self, serializer):
+        self._audit(serializer.save(), 'created')
+
+    def perform_update(self, serializer):
+        self._audit(serializer.save(), 'updated')
+
+    def perform_destroy(self, instance):
+        self._audit(instance, 'deleted')
+        instance.delete()
 
 
 class CompanyViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.UpdateModelMixin,

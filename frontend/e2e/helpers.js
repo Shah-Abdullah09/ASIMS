@@ -1,13 +1,14 @@
 // Steps shared by the end-to-end tests: signing in, numbered screenshots and taking a Decision action.
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { expect } from '@playwright/test'
 
 export const PASSWORD = 'E2e-Test-Passw0rd!'
 
-/** A screenshot function for one test: numbered files in e2e/screenshots/<folder>. */
+/** A screenshot function for one test: numbered files in e2e/screenshots/<folder>, replacing the last run's. */
 export function screenshots(folder = '') {
   const dir = new URL(`./screenshots/${folder}`, import.meta.url)
   mkdirSync(dir, { recursive: true })
+  for (const name of readdirSync(dir)) if (name.endsWith('.png')) rmSync(new URL(name, dir))
   let number = 0
   return async (page, name) => {
     number += 1

@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, apiUpload, openProtectedFile } from '../api.js'
 import { day } from '../common/dates.js'
+import FilePicker from '../common/FilePicker.jsx'
 import { checkFile, fileSize, MAX_MB, uploadError } from '../common/files.js'
 import { LockedBanner, StepNav } from './ApplicationWizard.jsx'
 import { useApplication } from './useApplication.js'
-import { FilePicker } from './DocumentsPage.jsx'
 
 
 /** The official declaration text exactly as returned by the server (university wording, values filled in). */

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { api } from '../api.js'
+import { api, openProtectedFile } from '../api.js'
 import { useAuth } from '../AuthContext.jsx'
 import { fieldError } from '../common/convert.js'
 import { day, when } from '../common/dates.js'
@@ -9,6 +9,7 @@ import LetterPanel from '../common/LetterPanel.jsx'
 import Timeline from '../common/Timeline.jsx'
 import { PLACEMENT } from '../review/roles.js'
 import { MODE_OPTIONS, STATUS_LABELS, SUPERVISOR_STAGES, historyTitle } from './options.js'
+import WorkReview from './WorkReview.jsx'
 
 /** The DIC chooses the Faculty Supervisor of the student's department, or changes them later. */
 function SupervisorPanel({ request, onSaved }) {
@@ -118,6 +119,29 @@ export default function StaffRequest() {
               ['Expected end', day(request.end_date)], ['Duration', `${request.duration_weeks} weeks`],
               ['Mode', MODE_OPTIONS.find((m) => m.value === request.mode)?.label]]} />
           </section>
+          {(request.site_supervisor_name || request.documents.length > 0) && (
+            <section className="review-section" aria-labelledby="work">
+              <h2 id="work">Site supervisor and documents</h2>
+              <Facts items={[['Site supervisor', request.site_supervisor_name],
+                ['Designation', request.site_supervisor_designation], ['Email', request.site_supervisor_email],
+                ['Phone', request.site_supervisor_phone]]} />
+              <ul className="doc-files" aria-label="Documents">
+                {request.documents.map((d) => (
+                  <li key={d.id}>
+                    <span className="doc-name">{d.kind_label}</span>
+                    <span className="field-hint">{d.original_name} · {day(d.uploaded_at)}</span>
+                    <span className="doc-actions">
+                      <button type="button" className="secondary"
+                        onClick={() => openProtectedFile(d.download_url).catch((e) => setError(e.message))}>View</button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {request.status === 'in_progress' && (
+            <WorkReview request={request} canReview={user.id === request.supervisor} onSaved={setRequest} />
+          )}
           {letter && (
             <section className="review-section" aria-label="Recommendation letter">
               <h2>Recommendation letter</h2>

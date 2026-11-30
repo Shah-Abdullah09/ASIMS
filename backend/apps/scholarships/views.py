@@ -171,12 +171,9 @@ class StudentApplicationViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, 
         if app.documents.filter(slot=slot).count() >= limit:
             raise ValidationError({'file': f'This slot already has the maximum of {limit} files. '
                                            'Delete or replace one first.'})
-        content_type, ext = self._inspect(upload)
-        original_name = upload.name
-        upload.name = stored_name(ext)
-        doc = ApplicationDocument.objects.create(
-            application=app, slot=slot, file=upload, original_name=original_name[:255],
-            content_type=content_type, size=upload.size, uploaded_by=request.user)
+        doc = ApplicationDocument(application=app, slot=slot)
+        doc.take(upload, self._inspect(upload), request.user)
+        doc.save()
         record(AuditAction.DOCUMENT_UPLOADED, request=request, target=doc, application=app.pk, slot=slot,
                name=doc.original_name, size=doc.size)
         return Response(DocumentSerializer(doc).data, status=status.HTTP_201_CREATED)
@@ -202,20 +199,14 @@ class StudentApplicationViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, 
         serializer = DocumentReplaceSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         upload = serializer.validated_data['file']
-        content_type, ext = self._inspect(upload)
-        old_name, storage = doc.file.name, doc.file.storage
         replaced = doc.original_name
-        doc.original_name = upload.name[:255]
-        upload.name = stored_name(ext)
-        doc.file = upload
-        doc.content_type, doc.size = content_type, upload.size
-        doc.uploaded_by, doc.uploaded_at = request.user, timezone.now()
+        old = doc.take(upload, self._inspect(upload), request.user)
         doc.clear_review()  # a new file has to be checked again
         with transaction.atomic():
             doc.save()
             record(AuditAction.DOCUMENT_REPLACED, request=request, target=doc, application=app.pk, slot=doc.slot,
                    name=doc.original_name, replaced=replaced)
-            transaction.on_commit(lambda: storage.delete(old_name))
+            transaction.on_commit(lambda: old[0].delete(old[1]))
         return Response(DocumentSerializer(doc).data)
 
     # ---------- submit ----------

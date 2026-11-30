@@ -6,7 +6,7 @@ import { fieldError, toDate, toInput, toNumber } from '../common/convert.js'
 import { Input, Select, TextArea } from '../common/fields.jsx'
 import { lastRemarks } from '../common/history.js'
 import CompanyPicker from './CompanyPicker.jsx'
-import { EDITABLE, MAX_WEEKS, MIN_WEEKS, MODE_OPTIONS } from './options.js'
+import { DURATION_OPTIONS, EDITABLE, MODE_OPTIONS } from './options.js'
 
 const toForm = (r) => ({ program: toInput(r.program), semester: toInput(r.semester), start_date: toInput(r.start_date),
   duration_weeks: toInput(r.duration_weeks), mode: r.mode, note: '' })
@@ -89,8 +89,7 @@ export default function InternshipForm() {
             options={programs.map((p) => ({ value: String(p.id), label: p.name }))} />
           <Input form={form} set={set} errors={errors} name="semester" label="Semester" type="number" min={1} max={12} required />
           <Input form={form} set={set} errors={errors} name="start_date" label="Starting date" type="date" required />
-          <Input form={form} set={set} errors={errors} name="duration_weeks" label="Expected duration (weeks)" type="number"
-            min={MIN_WEEKS} max={MAX_WEEKS} hint={`${MIN_WEEKS} to ${MAX_WEEKS} weeks`} required />
+          <Select form={form} set={set} errors={errors} name="duration_weeks" label="Duration" options={DURATION_OPTIONS} required />
           <Select form={form} set={set} errors={errors} name="mode" label="Mode" options={MODE_OPTIONS} required />
         </div>
         <CompanyPicker company={company} onChange={setCompany} error={fieldError(errors, 'company')} />

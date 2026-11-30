@@ -10,7 +10,7 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
-from apps.documents.models import IssuedLetter
+from apps.documents.models import IssuedLetter, UploadedFile
 from apps.documents.paths import award_letter_path, declaration_scan_path, scholarship_document_path
 from apps.workflow.models import StatusChangeBase
 
@@ -353,17 +353,13 @@ class PreviousScholarship(models.Model):
     level = models.CharField('class / level granted at', max_length=60)
 
 
-class ApplicationDocument(models.Model):
+class ApplicationDocument(UploadedFile):
     """A supporting document uploaded into one of the labelled checklist slots."""
     application = models.ForeignKey(Application, on_delete=models.CASCADE, related_name='documents')
     slot = models.CharField(max_length=30, choices=DocumentSlot.choices)
     file = models.FileField(upload_to=scholarship_document_path, max_length=255)
-    original_name = models.CharField(max_length=255)
-    content_type = models.CharField(max_length=50)
-    size = models.PositiveIntegerField(help_text='Bytes')
     uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
                                     related_name='uploaded_scholarship_documents')
-    uploaded_at = models.DateTimeField(auto_now_add=True)
     # Placement verification; cleared when the student replaces the file
     review_status = models.CharField(max_length=20, choices=DocumentReview.choices, blank=True)
     review_note = models.CharField(max_length=500, blank=True)

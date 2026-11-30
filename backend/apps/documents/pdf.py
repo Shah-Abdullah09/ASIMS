@@ -17,6 +17,8 @@ BLUE = HexColor('#1A6FA0')
 TEXT = HexColor('#1A1A1A')
 GREY = HexColor('#555555')
 UNIVERSITY = 'Air University Multan'
+# Contact line under the office name (from the official internship forms)
+OFFICE_CONTACT = {'Placement Office': 'Bahawalpur Road, Multan · 061-4508500 Ext. 535 · placement@aumc.edu.pk'}
 
 
 class Letter:
@@ -46,6 +48,9 @@ class Letter:
         pdf.drawRightString(self.right, top - 8 * mm, UNIVERSITY.upper())
         pdf.setFont('Helvetica', 11)
         pdf.drawRightString(self.right, top - 14 * mm, self.office)
+        if contact := OFFICE_CONTACT.get(self.office):
+            pdf.setFont('Helvetica', 8)
+            pdf.drawRightString(self.right, top - 19 * mm, contact)
         pdf.setStrokeColor(BLUE)
         pdf.setLineWidth(1.2)
         pdf.line(self.left, top - logo_h - 4 * mm, self.right, top - logo_h - 4 * mm)

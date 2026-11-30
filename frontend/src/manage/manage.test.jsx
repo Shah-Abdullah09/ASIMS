@@ -105,13 +105,29 @@ test('programs can be added to a department and deactivated', async () => {
   ])
   renderAt('/manage/programs')
   const form = await screen.findByRole('form', { name: 'Add a program' }, { timeout: 4000 })
-  await userEvent.selectOptions(await within(form).findByLabelText('Department'), '5')
+  await within(form).findByRole('option', { name: 'Computer Science' }) // the list loads after the page
+  await userEvent.selectOptions(within(form).getByLabelText('Department'), '5')
   await userEvent.type(within(form).getByLabelText('Program name'), 'BS Data Science')
   await userEvent.click(within(form).getByRole('button', { name: 'Add program' }))
   expect(calls.find((c) => c.method === 'POST').body).toEqual({ department: 5, name: 'BS Data Science' })
   const row = screen.getByText('BS Computer Science').closest('tr')
   await userEvent.click(within(row).getByRole('button', { name: 'Deactivate' }))
   expect(calls.find((c) => c.method === 'PATCH').body).toEqual({ is_active: false })
+})
+
+test('the Administrator sets the final internship deadline of a year', async () => {
+  mockApi([
+    ['GET', '/admin/internship-deadlines/', () => [{ id: 1, year: 2026, due_on: '2026-09-10' }]],
+    ['POST', '/admin/internship-deadlines/', (body) => ({ id: 2, ...body })],
+  ])
+  renderAt('/manage/deadlines')
+  expect(await screen.findByText('10 Sept 2026', {}, { timeout: 4000 })).toBeInTheDocument()
+  const form = screen.getByRole('form', { name: 'Set a final deadline' })
+  await userEvent.clear(within(form).getByLabelText('Year'))
+  await userEvent.type(within(form).getByLabelText('Year'), '2027')
+  await userEvent.type(within(form).getByLabelText('Final deadline'), '2027-09-10')
+  await userEvent.click(within(form).getByRole('button', { name: 'Set deadline' }))
+  expect(calls.find((c) => c.method === 'POST').body).toEqual({ year: 2027, due_on: '2027-09-10' })
 })
 
 test('cycles can be opened and closed', async () => {

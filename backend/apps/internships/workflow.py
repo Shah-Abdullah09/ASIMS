@@ -1,8 +1,9 @@
 """The internship request chain:
 
-Draft -> Submitted to DIC -> Pending Placement approval -> Approved, letter issued -> Supervisor assigned. The DIC
-forwards the request or returns it to the student; the Placement Office approves, returns or rejects it; the DIC
-then assigns a Faculty Supervisor of the student's department. A returned request is corrected and submitted to
+Draft -> Submitted to DIC -> Pending Placement approval -> Approved, letter issued -> Supervisor assigned ->
+Internship in progress. The DIC forwards the request or returns it to the student; the Placement Office approves,
+returns or rejects it; the DIC then assigns a Faculty Supervisor of the student's department; the student starts the
+internship after uploading the joining form. A returned request is corrected and submitted to
 the DIC again. A rejection ends it.
 
 The Administrator sees every stage but takes only the Placement Office actions."""
@@ -17,13 +18,14 @@ from apps.workflow.chain import Chain
 from apps.workflow.engine import Transition, Workflow, WorkflowError
 
 from .alerts import request_moved, supervisor_assigned
+from .choices import DocumentKind
 from .choices import InternshipStatus as S
 from .letters import issue_recommendation_letter
 from .models import Internship, InternshipStatusChange
 
 REQUIRED = {'program': 'Choose your program.', 'semester': 'Enter your semester.',
             'company': 'Choose the company.', 'start_date': 'Enter the starting date.',
-            'duration_weeks': 'Enter the expected duration.', 'mode': 'Choose on-site, remote or hybrid.'}
+            'duration_weeks': 'Choose 6 or 8 weeks.', 'mode': 'Choose on-site, remote or hybrid.'}
 
 
 def own_request(user, internship):
@@ -46,7 +48,11 @@ TRANSITIONS = [
     Transition('reject', 'Reject', S.PLACEMENT_APPROVAL, S.REJECTED, PLACEMENT, remarks_required=True),
     Transition('assign_supervisor', 'Assign supervisor', S.APPROVED, S.SUPERVISOR_ASSIGNED, (Role.DIC,),
                scope=own_department),
+    Transition('start', 'Start internship', S.SUPERVISOR_ASSIGNED, S.IN_PROGRESS, (Role.STUDENT,), scope=own_request),
 ]
+
+# The student uploads documents and records the site supervisor once the Faculty Supervisor is assigned
+DOCUMENT_STAGES = (S.SUPERVISOR_ASSIGNED, S.IN_PROGRESS)
 
 CHAIN = Workflow(TRANSITIONS, S.choices)
 
@@ -63,8 +69,20 @@ def check_supervisor(internship):
         raise ValidationError({'supervisor': 'Choose the Faculty Supervisor first.'})
 
 
+def check_joined(internship):
+    """The internship starts once the joining form is uploaded and the site supervisor is recorded."""
+    problems = {}
+    if not internship.documents.filter(kind=DocumentKind.JOINING_FORM).exists():
+        problems['joining_form'] = 'Upload the joining form first.'
+    if not (internship.site_supervisor_name and internship.site_supervisor_designation
+            and (internship.site_supervisor_email or internship.site_supervisor_phone)):
+        problems['site_supervisor'] = 'Enter the site supervisor: name, designation and an email or phone number.'
+    if problems:
+        raise ValidationError(problems)
+
+
 CHECKS = {('submit', S.DRAFT): check_complete, ('resubmit', S.RETURNED): check_complete,
-          ('assign_supervisor', S.APPROVED): check_supervisor}
+          ('assign_supervisor', S.APPROVED): check_supervisor, ('start', S.SUPERVISOR_ASSIGNED): check_joined}
 
 
 def update_internship(internship, transition, user, remarks, values):

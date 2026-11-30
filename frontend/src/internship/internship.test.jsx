@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import App from '../App.jsx'
 import { AuthProvider } from '../AuthContext.jsx'
+import { addDays, todayIso } from '../common/dates.js'
 
 const STUDENT = { id: 1, full_name: 'Ali Khan', role: 'student', email: 'ali@students.au.edu.pk', department: 5, program: 7 }
 const COMPANY = { id: 3, name: 'Systems Ltd', address: 'Software Technology Park\nLahore', contact_person: '',
@@ -11,7 +12,9 @@ const COMPANY = { id: 3, name: 'Systems Ltd', address: 'Software Technology Park
 const DRAFT = { id: 9, reference: 'INT-2026-0009', status: 'draft', status_label: 'Draft', program: 7,
   program_name: 'BS Computer Science', semester: null, company: null, company_detail: null, start_date: null,
   duration_weeks: null, end_date: null, mode: '', supervisor_name: null, supervisor_email: null, letter: null,
-  submitted_at: null, status_history: [] }
+  site_supervisor_name: '', site_supervisor_designation: '', site_supervisor_email: '', site_supervisor_phone: '',
+  documents: [], activity_log: [], progress_reports: [], progress_weeks: [], schedule: [], submitted_at: null,
+  status_history: [] }
 const history = (action, from, to, remarks = '', role = 'Student') => ({ action, from_status: from, to_status: to,
   remarks, changed_by: 'X', changed_by_role: role, changed_at: '2026-11-20T10:00:00Z' })
 
@@ -61,7 +64,7 @@ test('a student starts a request, adds the company and submits it to the DIC', a
 
   await userEvent.type(within(form).getByLabelText(/Semester/), '7')
   await userEvent.type(within(form).getByLabelText(/Starting date/), '2026-12-01')
-  await userEvent.type(within(form).getByLabelText(/Expected duration/), '8')
+  await userEvent.selectOptions(within(form).getByLabelText(/Duration/), '8')
   await userEvent.selectOptions(within(form).getByLabelText(/Mode/), 'on_site')
   await userEvent.type(within(form).getByLabelText('Search companies'), 'Systems')
   await userEvent.click(within(form).getByRole('button', { name: 'Search' }))
@@ -198,3 +201,108 @@ test('Placement records the signed letter and can regenerate it before', async (
   expect(screen.queryByRole('form', { name: 'Faculty Supervisor' })).not.toBeInTheDocument() // the DIC's job
 })
 
+
+test('the student records the site supervisor, uploads the joining form and starts the internship', async () => {
+  const assigned = { ...DRAFT, status: 'supervisor_assigned', semester: 7, company: 3, company_detail: COMPANY,
+    start_date: '2026-12-01', duration_weeks: 8, mode: 'on_site', supervisor_name: 'Dr Amna',
+    supervisor_email: 'amna@au.edu.pk', status_history: [history('submit', 'draft', 'dic_review')] }
+  let current = assigned
+  mockApi([
+    ['GET', '/internships/requests/9/', () => current],
+    ['POST', '/internships/requests/9/site-supervisor/', (body) => (current = { ...current, ...body })],
+    ['POST', '/internships/requests/9/documents/', () => (current = { ...current, documents: [{ id: 1,
+      kind: 'joining_form', kind_label: 'Joining form', original_name: 'joining.pdf', size: 2048,
+      uploaded_at: '2026-12-01T09:00:00Z', download_url: '/api/v1/internships/documents/1/' }] })],
+    ['POST', '/internships/requests/9/start/', () => (current = { ...current, status: 'in_progress' })],
+  ])
+  renderAt('/internships/9')
+  const site = await screen.findByRole('form', { name: 'Site supervisor' }, { timeout: 4000 })
+  await userEvent.type(within(site).getByLabelText(/^Name/), 'Mr Bilal Ahmed')
+  await userEvent.type(within(site).getByLabelText(/^Designation/), 'Engineering Manager')
+  await userEvent.type(within(site).getByLabelText(/^Phone/), '0300-1234567')
+  await userEvent.click(within(site).getByRole('button', { name: 'Save site supervisor' }))
+  expect(calls.find((c) => c.url.includes('/site-supervisor/')).body).toEqual({ site_supervisor_name: 'Mr Bilal Ahmed',
+    site_supervisor_designation: 'Engineering Manager', site_supervisor_email: '', site_supervisor_phone: '0300-1234567' })
+
+  const joining = screen.getByRole('listitem', { name: 'Joining form' })
+  await userEvent.upload(within(joining).getByTestId('Upload Joining form'),
+    new File(['%PDF-1.4'], 'joining.pdf', { type: 'application/pdf' }))
+  expect(await within(joining).findByText('joining.pdf')).toBeInTheDocument()
+  const sent = calls.find((c) => c.url.includes('/documents/')).body
+  expect(sent.get('kind')).toBe('joining_form')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Start internship' }))
+  expect(await screen.findByText('Internship in progress', { selector: '.chip' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Start internship' })).not.toBeInTheDocument()
+}, 15_000)
+
+
+test('during the internship the student writes the weekly log and a progress report', async () => {
+  const inProgress = { ...DRAFT, status: 'in_progress', semester: 7, company: 3, company_detail: COMPANY,
+    start_date: addDays(todayIso(), -15), duration_weeks: 6, mode: 'on_site', progress_weeks: [2, 4, 6],
+    activity_log: [{ id: 5, week: 1, tasks: 'Induction.', review_status: 'needs_revision',
+      review_status_label: 'Needs revision', review_remarks: 'Name the tools you used.', reviewed_by: 'Dr Amna',
+      updated_at: '2026-12-08T09:00:00Z' }],
+    schedule: [{ key: 'week-2', title: 'Activity log, week 2', due_on: '2026-12-21', done: false, overdue: true }] }
+  mockApi([
+    ['GET', '/internships/requests/9/', () => inProgress],
+    ['POST', '/internships/requests/9/activity-log/', () => inProgress],
+    ['POST', '/internships/requests/9/progress-reports/', () => inProgress],
+  ])
+  renderAt('/internships/9')
+  const week1 = await screen.findByRole('form', { name: 'Week 1' }, { timeout: 4000 })
+  expect(within(week1).getByText('Dr Amna: Name the tools you used.')).toBeInTheDocument()
+  // weeks 1-3 have started: open; weeks 4-6 are not due yet: folded to one line
+  const isOpen = (title) => screen.getByText(title, { selector: 'summary strong' }).closest('details').open
+  expect([1, 2, 3, 4, 5, 6].map((w) => isOpen(`Week ${w}`))).toEqual([true, true, true, false, false, false])
+  expect(screen.getAllByText('Not due yet')).toHaveLength(5) // weeks 4-6, progress reports 2 and 3 (weeks 4, 6)
+  expect(isOpen('Progress report 1 (week 2)')).toBe(true)
+  const week2 = screen.getByText('Week 2', { selector: 'summary strong' }).closest('summary')
+  expect(within(week2).getByText('Overdue')).toBeInTheDocument()
+  expect(within(week2).getByText('due 21 Dec 2026')).toBeInTheDocument()
+  await userEvent.clear(within(week1).getByLabelText(/Tasks performed/))
+  await userEvent.type(within(week1).getByLabelText(/Tasks performed/), 'Induction; Git and Docker.')
+  await userEvent.click(within(week1).getByRole('button', { name: 'Save changes' }))
+  expect(calls.find((c) => c.url.includes('/activity-log/')).body).toEqual({ week: 1, tasks: 'Induction; Git and Docker.' })
+
+  const report = screen.getByRole('form', { name: 'Progress report 1 (week 2)' })
+  await userEvent.type(within(report).getByLabelText(/Tasks assigned/), 'Login API.')
+  await userEvent.type(within(report).getByLabelText(/Learning experience/), 'DRF.')
+  await userEvent.type(within(report).getByLabelText(/Limitations/), 'None.')
+  await userEvent.click(within(report).getByRole('button', { name: 'Submit' }))
+  expect(calls.find((c) => c.url.includes('/progress-reports/')).body).toEqual({ number: 1,
+    tasks_performed: 'Login API.', learning_experience: 'DRF.', challenges: 'None.' })
+}, 15_000)
+
+
+test('the Faculty Supervisor sees their students and reviews the weekly log', async () => {
+  const SUPERVISOR = { id: 30, full_name: 'Dr Amna', role: 'faculty_supervisor', email: 'amna@au.edu.pk', department: 5 }
+  const pending = { id: 5, week: 1, tasks: 'Induction.', review_status: 'pending', review_status_label: 'Waiting for review',
+    review_remarks: '', reviewed_by: null, reviewed_at: null, updated_at: '2026-12-08T09:00:00Z' }
+  const inProgress = { ...SUBMITTED, status: 'in_progress', supervisor: 30, supervisor_name: 'Dr Amna',
+    duration_weeks: 6, progress_weeks: [2, 4, 6], activity_log: [pending], available_actions: [] }
+  mockApi([
+    ['GET', '/internships/review/requests/9/', () => inProgress],
+    ['GET', '/internships/review/requests/', () => ({ count: 1, next: null, previous: null, results: [{ id: 9,
+      reference: 'INT-2026-0009', status: 'in_progress', student_name: 'Ali Khan', registration_id: '233585',
+      department_name: 'Computer Science', company_name: 'Systems Ltd', start_date: '2026-12-01',
+      submitted_at: '2026-11-20T10:00:00Z', to_review: 1 }] })],
+    ['POST', '/internships/review/requests/9/activity-log/5/review/', (body) => ({ ...inProgress,
+      activity_log: [{ ...pending, review_status: body.status, review_status_label: 'Needs revision',
+        review_remarks: body.remarks, reviewed_by: 'Dr Amna' }] })],
+  ], SUPERVISOR)
+  renderAt('/dashboard')
+  await userEvent.click(await screen.findByRole('link', { name: 'Internship requests' }, { timeout: 4000 }))
+  const row = (await screen.findByRole('link', { name: 'INT-2026-0009' })).closest('tr')
+  expect(within(row).getByText('1')).toBeInTheDocument() // waiting for review
+  await userEvent.click(within(row).getByRole('link', { name: 'INT-2026-0009' }))
+
+  const review = await screen.findByRole('group', { name: 'Review Week 1' })
+  expect(screen.getByText('Induction.')).toBeInTheDocument()
+  await userEvent.type(within(review).getByLabelText(/Remarks/), 'Name the tools you used.')
+  await userEvent.click(within(review).getByRole('button', { name: 'Needs revision' }))
+  expect(calls.filter((c) => c.method === 'POST').at(-1).body).toEqual({ status: 'needs_revision',
+    remarks: 'Name the tools you used.' })
+  expect(await screen.findByText('Remarks: Name the tools you used.')).toBeInTheDocument()
+  expect(screen.queryByRole('group', { name: 'Review Week 1' })).not.toBeInTheDocument()
+}, 15_000)

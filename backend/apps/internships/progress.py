@@ -1,0 +1,45 @@
+"""The student's work during the internship (Form E weekly log, Form D progress reports) and the Faculty
+Supervisor's review of it. Both kinds of entry follow the same rules (models.SupervisedEntry)."""
+from django.db import transaction
+from django.utils import timezone
+from rest_framework.exceptions import ValidationError
+
+from apps.audit.log import record
+from apps.audit.models import AuditAction
+
+from .alerts import work_reviewed, work_saved
+from .choices import ReviewStatus
+
+
+def save_entry(internship, model, key, values, request):
+    """Create or change the student's entry picked by `key` (e.g. {'week': 3}); it goes (back) to the Faculty
+    Supervisor for review. An accepted entry stays as it is."""
+    with transaction.atomic():
+        entry = model.objects.select_for_update().filter(internship=internship, **key).first()
+        if entry is not None and entry.review_status == ReviewStatus.ACCEPTED:
+            raise ValidationError({'detail': f'Your Faculty Supervisor has accepted the {entry.title}, so it can no '
+                                             'longer be changed.'})
+        revised = entry is not None
+        entry = entry or model(internship=internship, **key)
+        for field, value in values.items():
+            setattr(entry, field, value)
+        entry.review_status = ReviewStatus.PENDING
+        entry.save()
+        record(AuditAction.WORK_SAVED, request=request, target=entry, internship=internship.pk, entry=entry.title,
+               revised=revised)
+        work_saved(internship, entry, revised)
+    return entry
+
+
+def review_entry(entry, status, remarks, request):
+    """The Faculty Supervisor accepts the entry, or returns it for revision (remarks are required then)."""
+    remarks = remarks.strip()
+    if status == ReviewStatus.NEEDS_REVISION and not remarks:
+        raise ValidationError({'remarks': 'Say what the student should revise.'})
+    with transaction.atomic():
+        entry.review_status, entry.review_remarks = status, remarks
+        entry.reviewed_by, entry.reviewed_at = request.user, timezone.now()
+        entry.save()
+        record(AuditAction.WORK_REVIEWED, request=request, target=entry, internship=entry.internship_id,
+               entry=entry.title, status=status)
+        work_reviewed(entry.internship, entry)

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'
-import { day, when } from '../common/dates.js'
+import { day, todayIso, when } from '../common/dates.js'
 import ManageNav from './ManageNav.jsx'
 
 const messages = (err) => (err?.data && typeof err.data === 'object'
@@ -18,12 +18,11 @@ function Page({ title, children }) {
   )
 }
 
-/** Departments: add, rename, activate or deactivate (students register into active departments). */
-export function ManageDepartments() {
+/** A Manage list: its rows, and `call` to change one and reload the list (an error is shown on the page). */
+function useRecords(url) {
   const [rows, setRows] = useState(null)
-  const [form, setForm] = useState({ name: '', code: '' })
   const [error, setError] = useState('')
-  const load = useCallback(() => api('/admin/departments/').then((d) => setRows(d.results ?? d)), [])
+  const load = useCallback(() => api(url).then((d) => setRows(d.results ?? d)), [url])
   useEffect(() => { load().catch((e) => setError(e.message)) }, [load])
 
   async function call(path, method, body) {
@@ -37,6 +36,14 @@ export function ManageDepartments() {
       return false
     }
   }
+
+  return { rows, error, call }
+}
+
+/** Departments: add, rename, activate or deactivate (students register into active departments). */
+export function ManageDepartments() {
+  const { rows, error, call } = useRecords('/admin/departments/')
+  const [form, setForm] = useState({ name: '', code: '' })
 
   return (
     <Page title="Departments">
@@ -73,27 +80,12 @@ export function ManageDepartments() {
 
 /** Programs of each department: add, activate or deactivate (students choose an active one when they register). */
 export function ManagePrograms() {
-  const [rows, setRows] = useState(null)
+  const { rows, error, call } = useRecords('/admin/programs/')
   const [departments, setDepartments] = useState([])
   const [form, setForm] = useState({ department: '', name: '' })
-  const [error, setError] = useState('')
-  const load = useCallback(() => api('/admin/programs/').then(setRows), [])
   useEffect(() => {
-    load().catch((e) => setError(e.message))
     api('/admin/departments/').then((d) => setDepartments(d.results ?? d)).catch(() => {})
-  }, [load])
-
-  async function call(path, method, body) {
-    setError('')
-    try {
-      await api(path, { method, body })
-      await load()
-      return true
-    } catch (err) {
-      setError(messages(err))
-      return false
-    }
-  }
+  }, [])
 
   async function add(e) {
     e.preventDefault()
@@ -141,24 +133,9 @@ export function ManagePrograms() {
 
 /** Scholarship cycles: open a new one, change dates, close; a cycle without applications can be deleted. */
 export function ManageCycles() {
-  const [rows, setRows] = useState(null)
+  const { rows, error, call } = useRecords('/admin/cycles/')
   const [form, setForm] = useState({ name: '', opens_on: '', closes_on: '' })
   const [editing, setEditing] = useState(null)
-  const [error, setError] = useState('')
-  const load = useCallback(() => api('/admin/cycles/').then((d) => setRows(d.results ?? d)), [])
-  useEffect(() => { load().catch((e) => setError(e.message)) }, [load])
-
-  async function call(path, method, body) {
-    setError('')
-    try {
-      await api(path, { method, body })
-      await load()
-      return true
-    } catch (err) {
-      setError(messages(err))
-      return false
-    }
-  }
 
   return (
     <Page title="Scholarship cycles">
@@ -202,6 +179,67 @@ export function ManageCycles() {
                   </td>
                 </tr>
               )))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Page>
+  )
+}
+
+/** The final internship deadline of each year (final report, completion certificate and Form E); without one the
+ * deadline is 10 September, as printed on Form E. */
+export function ManageDeadlines() {
+  const { rows, error, call } = useRecords('/admin/internship-deadlines/')
+  const [form, setForm] = useState(() => ({ year: todayIso().slice(0, 4), due_on: '' }))
+  const [editing, setEditing] = useState(null)
+
+  async function add(e) {
+    e.preventDefault()
+    if (await call('/admin/internship-deadlines/', 'POST', { year: Number(form.year), due_on: form.due_on })) {
+      setForm({ ...form, due_on: '' })
+    }
+  }
+
+  return (
+    <Page title="Internship deadlines">
+      <p className="field-hint">The final report, the completion certificate and the Form E activity log are due on
+        this date. A year without a date uses 10 September, as printed on Form E. Students and supervisors are reminded
+        of overdue work once a week.</p>
+      <form className="filters" aria-label="Set a final deadline" onSubmit={add}>
+        <label>Year<input type="number" min={2020} max={2100} value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} required /></label>
+        <label>Final deadline<input type="date" value={form.due_on} onChange={(e) => setForm({ ...form, due_on: e.target.value })} required /></label>
+        <button type="submit">Set deadline</button>
+      </form>
+      {error && <p className="field-error" role="alert">{error}</p>}
+      {!rows ? <p>Loading...</p> : rows.length === 0 ? <p>No deadline set yet: 10 September applies.</p> : (
+        <div className="table-scroll">
+          <table className="list-table">
+            <thead><tr><th scope="col">Year</th><th scope="col">Final deadline</th><th scope="col">Actions</th></tr></thead>
+            <tbody>
+              {rows.map((d) => (
+                <tr key={d.id}>
+                  <td>{d.year}</td>
+                  <td>{editing?.id === d.id ? (
+                    <input type="date" aria-label={`Final deadline of ${d.year}`} value={editing.due_on}
+                      onChange={(e) => setEditing({ ...editing, due_on: e.target.value })} />
+                  ) : day(d.due_on)}</td>
+                  <td>
+                    {editing?.id === d.id ? (
+                      <>
+                        <button type="button" onClick={async () => { if (await call(`/admin/internship-deadlines/${d.id}/`, 'PATCH', { due_on: editing.due_on })) setEditing(null) }}>Save</button>{' '}
+                        <button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel</button>
+                      </>
+                    ) : (
+                      <>
+                        <button type="button" className="secondary" onClick={() => setEditing({ id: d.id, due_on: d.due_on })}>Change date</button>{' '}
+                        <button type="button" className="link-button"
+                          onClick={() => window.confirm(`Remove the ${d.year} deadline (10 September applies)?`) && call(`/admin/internship-deadlines/${d.id}/`, 'DELETE')}>Remove</button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

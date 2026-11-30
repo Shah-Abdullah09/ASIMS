@@ -1,11 +1,13 @@
 from rest_framework import serializers
 
 from apps.accounts.models import Role, User
-from apps.documents.serializers import letter_info
+from apps.documents.serializers import UploadSerializer, letter_info
 from apps.workflow.serializers import StatusChangeSerializer
 
-from .choices import InternshipStatus
-from .models import Company, Internship, InternshipStatusChange
+from .choices import DocumentKind, InternshipStatus, ReviewStatus
+from .deadlines import schedule
+from .models import (ActivityLogEntry, Company, FinalDeadline, Internship, InternshipDocument, InternshipStatusChange,
+                     ProgressReport)
 from .workflow import available_actions
 
 
@@ -25,6 +27,72 @@ class CompanySerializer(serializers.ModelSerializer):
         return value
 
 
+class InternshipDocumentSerializer(serializers.ModelSerializer):
+    kind_label = serializers.CharField(source='get_kind_display', read_only=True)
+    download_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = InternshipDocument
+        fields = ['id', 'kind', 'kind_label', 'original_name', 'content_type', 'size', 'uploaded_at', 'download_url']
+
+    def get_download_url(self, obj) -> str:
+        return f'/api/v1/internships/documents/{obj.pk}/'
+
+
+class DocumentUploadSerializer(UploadSerializer):
+    kind = serializers.ChoiceField(choices=DocumentKind.choices)
+
+
+class SiteSupervisorSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Internship
+        fields = ['site_supervisor_name', 'site_supervisor_designation', 'site_supervisor_email',
+                  'site_supervisor_phone']
+        extra_kwargs = {'site_supervisor_name': {'required': True, 'allow_blank': False},
+                        'site_supervisor_designation': {'required': True, 'allow_blank': False}}
+
+
+REVIEW_FIELDS = ['review_status', 'review_status_label', 'review_remarks', 'reviewed_by', 'reviewed_at',
+                 'submitted_at', 'updated_at']
+
+
+class EntrySerializer(serializers.ModelSerializer):
+    """The student's text of a log entry or progress report, and the Faculty Supervisor's review of it."""
+    review_status_label = serializers.CharField(source='get_review_status_display', read_only=True)
+    reviewed_by = serializers.CharField(source='reviewed_by.full_name', read_only=True, default=None)
+
+    class Meta:
+        read_only_fields = REVIEW_FIELDS
+
+
+class ActivityLogEntrySerializer(EntrySerializer):
+    class Meta(EntrySerializer.Meta):
+        model = ActivityLogEntry
+        fields = ['id', 'week', 'tasks', *REVIEW_FIELDS]
+
+    def validate_week(self, week):
+        weeks = self.context['internship'].duration_weeks
+        if not 1 <= week <= weeks:
+            raise serializers.ValidationError(f'Choose a week from 1 to {weeks}.')
+        return week
+
+
+class ProgressReportSerializer(EntrySerializer):
+    class Meta(EntrySerializer.Meta):
+        model = ProgressReport
+        fields = ['id', 'number', 'tasks_performed', 'learning_experience', 'challenges', *REVIEW_FIELDS]
+
+    def validate_number(self, number):
+        if not 1 <= number <= 3:
+            raise serializers.ValidationError('There are three progress reports: 1, 2 and 3.')
+        return number
+
+
+class ReviewSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=[ReviewStatus.ACCEPTED, ReviewStatus.NEEDS_REVISION])
+    remarks = serializers.CharField(required=False, allow_blank=True, max_length=2000, default='')
+
+
 class InternshipStatusChangeSerializer(StatusChangeSerializer):
     class Meta(StatusChangeSerializer.Meta):
         model = InternshipStatusChange
@@ -40,16 +108,28 @@ class InternshipSerializer(serializers.ModelSerializer):
     supervisor_name = serializers.CharField(source='supervisor.full_name', read_only=True, default=None)
     supervisor_email = serializers.CharField(source='supervisor.email', read_only=True, default=None)
     letter = serializers.SerializerMethodField()
+    documents = InternshipDocumentSerializer(many=True, read_only=True)
+    activity_log = ActivityLogEntrySerializer(many=True, read_only=True)
+    progress_reports = ProgressReportSerializer(many=True, read_only=True)
+    progress_weeks = serializers.ListField(child=serializers.IntegerField(), read_only=True)
+    schedule = serializers.SerializerMethodField()
     status_history = InternshipStatusChangeSerializer(many=True, read_only=True)
 
     class Meta:
         model = Internship
         fields = ['id', 'reference', 'status', 'status_label', 'program', 'program_name', 'semester', 'company',
                   'company_detail', 'start_date', 'duration_weeks', 'end_date', 'mode', 'supervisor_name',
-                  'supervisor_email', 'letter', 'submitted_at', 'status_history']
-        read_only_fields = ['status', 'submitted_at']
+                  'supervisor_email', 'site_supervisor_name', 'site_supervisor_designation', 'site_supervisor_email',
+                  'site_supervisor_phone', 'letter', 'documents', 'activity_log', 'progress_reports', 'progress_weeks',
+                  'schedule', 'submitted_at', 'status_history']
+        read_only_fields = ['status', 'submitted_at', 'site_supervisor_name', 'site_supervisor_designation',
+                            'site_supervisor_email', 'site_supervisor_phone']
 
     staff_view = False
+
+    def get_schedule(self, obj) -> list[dict]:
+        """Due dates of the log, the progress reports and the final documents, once the internship has started."""
+        return schedule(obj) if obj.status == InternshipStatus.IN_PROGRESS else []
 
     def get_letter(self, obj) -> dict | None:
         """The recommendation letter, or None before the Placement Office approves."""
@@ -75,6 +155,19 @@ class InternshipSerializer(serializers.ModelSerializer):
         return Internship.objects.create(student=student, **validated)
 
 
+class FinalDeadlineSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FinalDeadline
+        fields = ['id', 'year', 'due_on']
+
+    def validate(self, attrs):
+        year = attrs.get('year', getattr(self.instance, 'year', None))
+        due_on = attrs.get('due_on', getattr(self.instance, 'due_on', None))
+        if year and due_on and due_on.year not in (year, year + 1):
+            raise serializers.ValidationError({'due_on': f'Choose a date in {year} or early {year + 1}.'})
+        return attrs
+
+
 class SubmitSerializer(serializers.Serializer):
     remarks = serializers.CharField(required=False, allow_blank=True, max_length=2000, default='')
 
@@ -87,11 +180,13 @@ class StaffInternshipListSerializer(serializers.ModelSerializer):
     registration_id = serializers.CharField(source='student.registration_id', read_only=True, default=None)
     department_name = serializers.CharField(source='student.department.name', read_only=True, default=None)
     company_name = serializers.CharField(source='company.name', read_only=True, default=None)
+    to_review = serializers.IntegerField(read_only=True, help_text='Log entries and progress reports waiting for '
+                                                                   'the Faculty Supervisor')
 
     class Meta:
         model = Internship
         fields = ['id', 'reference', 'status', 'status_label', 'student_name', 'registration_id', 'department_name',
-                  'company_name', 'start_date', 'submitted_at']
+                  'company_name', 'start_date', 'submitted_at', 'to_review']
         read_only_fields = fields
 
 

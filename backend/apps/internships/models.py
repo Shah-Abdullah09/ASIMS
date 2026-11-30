@@ -12,11 +12,11 @@ from django.db.models.functions import Lower
 from django.utils import timezone
 
 from apps.accounts.models import Program
-from apps.documents.models import IssuedLetter
-from apps.documents.paths import recommendation_letter_path
+from apps.documents.models import IssuedLetter, UploadedFile
+from apps.documents.paths import internship_document_path, recommendation_letter_path
 from apps.workflow.models import StatusChangeBase
 
-from .choices import MAX_WEEKS, MIN_WEEKS, InternshipMode, InternshipStatus
+from .choices import DocumentKind, Duration, InternshipMode, InternshipStatus, ReviewStatus
 
 
 class Company(models.Model):
@@ -40,6 +40,19 @@ class Company(models.Model):
         return self.name
 
 
+class FinalDeadline(models.Model):
+    """The date the final internship documents are due, set by the Administrator for each year (10 September
+    when none is set, as printed on Form E)."""
+    year = models.PositiveSmallIntegerField(unique=True)
+    due_on = models.DateField()
+
+    class Meta:
+        ordering = ['-year']
+
+    def __str__(self):
+        return f'{self.year}: {self.due_on}'
+
+
 class Internship(models.Model):
     student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='internships')
     status = models.CharField('stage', max_length=30, choices=InternshipStatus.choices,
@@ -49,13 +62,19 @@ class Internship(models.Model):
                                                 validators=[MinValueValidator(1), MaxValueValidator(12)])
     company = models.ForeignKey(Company, null=True, blank=True, on_delete=models.PROTECT, related_name='internships')
     start_date = models.DateField(null=True, blank=True)
-    duration_weeks = models.PositiveSmallIntegerField(
-        null=True, blank=True, validators=[MinValueValidator(MIN_WEEKS), MaxValueValidator(MAX_WEEKS)])
+    duration_weeks = models.PositiveSmallIntegerField(choices=Duration.choices, null=True, blank=True)
     mode = models.CharField(max_length=10, choices=InternshipMode.choices, blank=True)
     # The Faculty Supervisor (a teacher of the student's department) assigned by the DIC
     supervisor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                    related_name='supervised_internships')
+    # The site supervisor at the company (no account), named on Forms C, D and E
+    site_supervisor_name = models.CharField(max_length=150, blank=True)
+    site_supervisor_designation = models.CharField(max_length=150, blank=True)
+    site_supervisor_email = models.EmailField(blank=True)
+    site_supervisor_phone = models.CharField(max_length=30, blank=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
+    # When the student or Faculty Supervisor was last reminded of overdue work (send_reminders)
+    reminded_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -72,6 +91,11 @@ class Internship(models.Model):
     def reference(self):
         """The Internship ID shown to everyone, e.g. INT-2026-0007."""
         return f'INT-{timezone.localtime(self.created_at):%Y}-{self.pk:04d}'
+
+    @property
+    def progress_weeks(self):
+        """The weeks the three Form D progress reports are due: 2, 4 and the last week (6 or 8)."""
+        return [2, 4, self.duration_weeks] if self.duration_weeks else []
 
     @property
     def end_date(self):
@@ -91,6 +115,69 @@ class RecommendationLetter(IssuedLetter):
     @staticmethod
     def reference_for(internship):
         return f'ASIMS/IRL/{internship.reference}'
+
+
+class InternshipDocument(UploadedFile):
+    """One of the student's internship documents; a new upload of the same kind replaces it."""
+    internship = models.ForeignKey(Internship, on_delete=models.CASCADE, related_name='documents')
+    kind = models.CharField(max_length=30, choices=DocumentKind.choices)
+    file = models.FileField(upload_to=internship_document_path, max_length=255)
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                    related_name='uploaded_internship_documents')
+
+    class Meta:
+        ordering = ['uploaded_at']
+        constraints = [models.UniqueConstraint(fields=['internship', 'kind'], name='one_document_per_kind')]
+
+    def __str__(self):
+        return f'{self.get_kind_display()} - {self.original_name}'
+
+
+class SupervisedEntry(models.Model):
+    """Something the student writes during the internship and the Faculty Supervisor reviews (Forms D and E).
+    Changing it sends it back for review; once accepted it can no longer be changed."""
+    review_status = models.CharField(max_length=20, choices=ReviewStatus.choices, default=ReviewStatus.PENDING)
+    review_remarks = models.TextField(blank=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                    related_name='+')
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        abstract = True
+
+
+class ActivityLogEntry(SupervisedEntry):
+    """Form E: the tasks the student performed in one week of the internship."""
+    internship = models.ForeignKey(Internship, on_delete=models.CASCADE, related_name='activity_log')
+    week = models.PositiveSmallIntegerField()
+    tasks = models.TextField()
+
+    class Meta:
+        ordering = ['week']
+        constraints = [models.UniqueConstraint(fields=['internship', 'week'], name='one_log_entry_per_week')]
+
+    @property
+    def title(self):
+        return f'activity log for week {self.week}'
+
+
+class ProgressReport(SupervisedEntry):
+    """Form D: one of the three progress reports (number 1, 2 or 3, due at Internship.progress_weeks)."""
+    internship = models.ForeignKey(Internship, on_delete=models.CASCADE, related_name='progress_reports')
+    number = models.PositiveSmallIntegerField()
+    tasks_performed = models.TextField()
+    learning_experience = models.TextField()
+    challenges = models.TextField()
+
+    class Meta:
+        ordering = ['number']
+        constraints = [models.UniqueConstraint(fields=['internship', 'number'], name='one_progress_report_per_number')]
+
+    @property
+    def title(self):
+        return f'progress report {self.number}'
 
 
 class InternshipStatusChange(StatusChangeBase):

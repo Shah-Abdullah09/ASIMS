@@ -9,3 +9,10 @@ const UNIVERSITY_TIME_ZONE = 'Asia/Karachi'
 
 /** Today's date in the university's time zone, as YYYY-MM-DD for date inputs. */
 export const todayIso = () => new Date().toLocaleDateString('en-CA', { timeZone: UNIVERSITY_TIME_ZONE })
+
+/** A YYYY-MM-DD date `days` later (or earlier), as YYYY-MM-DD. */
+export function addDays(iso, days) {
+  const date = new Date(`${iso}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}

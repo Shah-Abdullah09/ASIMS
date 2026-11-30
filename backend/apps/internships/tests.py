@@ -19,7 +19,7 @@ from apps.notifications.models import Notification
 from apps.workflow.engine import WorkflowError
 
 from .deadlines import schedule
-from .models import Company, Internship
+from .models import Company, FinalDeadline, Internship
 from .workflow import RUNNER
 
 REQUESTS = '/api/v1/internships/requests/'
@@ -878,3 +878,35 @@ def test_only_placement_sees_the_internship_reports(api, people, assigned, who):
     auth_as(api, people[who])
     assert api.get('/api/v1/reports/internships/').status_code == 403
     assert api.get('/api/v1/reports/internships.csv').status_code == 403
+
+
+# ---------- dashboards ----------
+
+DASHBOARD = '/api/v1/internships/dashboard/'
+
+
+def tiles(api):
+    return {t['label']: t['count'] for t in api.get(DASHBOARD).json()['tiles']}
+
+
+def test_student_dashboard_shows_the_current_internship(api, people, started):
+    start = timezone.localdate() - timedelta(days=30)
+    Internship.objects.filter(pk=started).update(start_date=start)
+    FinalDeadline.objects.create(year=start.year, due_on=date(start.year + 1, 12, 31))  # final documents not due
+    mine = api.get(DASHBOARD).json()['internship']
+    # 30 days in: progress reports 1 and 2 (due day 13 and 27) and the logs of weeks 1-3 (due day 13, 20, 27)
+    assert (mine['status'], mine['overdue']) == ('in_progress', 2 + 3)
+    auth_as(api, people['other_student'])
+    assert api.get(DASHBOARD).json() == {'internship': None}
+
+
+def test_staff_dashboards_count_the_work_waiting(api, people, started):
+    api.post(f'{REQUESTS}{started}/activity-log/', {'week': 1, 'tasks': 'Induction.'}, format='json')
+    auth_as(api, people['faculty'])
+    assert tiles(api) == {'Current students': 1, 'Log entries and reports to review': 1, 'Final work to evaluate': 0}
+    auth_as(api, people['dic'])
+    assert tiles(api)['Internships in progress'] == 1
+    auth_as(api, people['placement'])
+    counts = tiles(api)
+    assert counts['Documents not checked yet'] == 1  # the joining form
+    assert counts['Letters waiting for the signed copy'] == 1

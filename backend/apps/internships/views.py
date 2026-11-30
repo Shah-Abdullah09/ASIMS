@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from drf_spectacular.types import OpenApiTypes
@@ -25,11 +25,11 @@ from apps.workflow.views import run_action, workflow_error
 
 from .access import STAFF_ROLES, can_open, visible_internships
 from .alerts import signed_letter_ready
-from .choices import DocumentKind, InternshipStatus, ReviewStatus
+from .choices import DocumentKind, InternshipStatus
 from .forms import render_form_d, render_form_e
 from .letters import issue_recommendation_letter, render_completion_summary
 from .models import Company, FinalDeadline, Internship, InternshipDocument, RecommendationLetter
-from .progress import review_entry, save_entry, store_document
+from .progress import review_entry, save_entry, store_document, to_review
 from .serializers import (ActivityLogEntrySerializer, AssignSupervisorSerializer, CompanySerializer,
                           DocumentUploadSerializer, EvaluationSerializer, FinalDeadlineSerializer, InternshipSerializer,
                           ProgressReportSerializer, ReviewSerializer, SiteSupervisorSerializer,
@@ -172,10 +172,7 @@ class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         if search := params.get('search', '').strip():
             qs = qs.filter(Q(student__full_name__icontains=search) | Q(student__email__icontains=search)
                            | Q(student__registration_id__icontains=search) | Q(company__name__icontains=search))
-        pending = ReviewStatus.PENDING
-        qs = qs.annotate(to_review=Count('activity_log', filter=Q(activity_log__review_status=pending), distinct=True)
-                         + Count('progress_reports', filter=Q(progress_reports__review_status=pending), distinct=True))
-        return qs.order_by('-submitted_at', 'pk')
+        return qs.annotate(to_review=to_review()).order_by('-submitted_at', 'pk')
 
     @action(detail=True, methods=['post'], url_path='actions')
     def take_action(self, request, pk=None):

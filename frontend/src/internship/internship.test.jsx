@@ -403,3 +403,23 @@ test('Placement reads the internship report and downloads the CSV', async () => 
   await userEvent.selectOptions(screen.getByLabelText('Year'), '2026')
   expect(calls.some((c) => c.url.endsWith('/reports/internships/?year=2026'))).toBe(true)
 })
+
+test('the DIC dashboard shows the work waiting, each linking to its queue', async () => {
+  mockApi([['GET', '/internships/dashboard/', () => ({ tiles: [
+    { label: 'Requests to review', count: 2, status: 'dic_review' }, { label: 'Records to verify', count: 0,
+      status: 'dic_verification' }] })]], DIC)
+  renderAt('/dashboard')
+  const work = await screen.findByRole('list', { name: 'Internship work' }, { timeout: 4000 })
+  expect(within(work).getByRole('link', { name: 'Requests to review' })).toHaveAttribute('href',
+    '/internships/review?status=dic_review')
+  expect(within(work).getByText('2')).toBeInTheDocument()
+})
+
+test('the student dashboard shows the current internship and what is overdue', async () => {
+  mockApi([['GET', '/internships/dashboard/', () => ({ internship: { id: 9, reference: 'INT-2026-0009',
+    status: 'in_progress', status_label: 'Internship in progress', overdue: 2 } })]])
+  renderAt('/dashboard')
+  const mine = await screen.findByLabelText('Your internship', {}, { timeout: 4000 })
+  expect(mine).toHaveTextContent('Internship INT-2026-0009: Internship in progress. 2 item(s) overdue.')
+})
+

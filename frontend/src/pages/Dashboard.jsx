@@ -1,5 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../AuthContext.jsx'
+import DashboardWork from '../internship/DashboardWork.jsx'
 import { STAFF_QUEUES } from '../internship/options.js'
 import { PLACEMENT, QUEUES, REPORT_ROLES } from '../review/roles.js'
 import { ROLE_LABELS } from '../roles.js'
@@ -42,6 +43,7 @@ export default function Dashboard() {
       {STAFF_QUEUES[user.role] && (
         <p><Link to="/internships/review">Internship requests</Link>. {STAFF_QUEUES[user.role]}</p>
       )}
+      {(user.role === 'student' || STAFF_QUEUES[user.role]) && <DashboardWork />}
       {REPORT_ROLES.includes(user.role) && (
         <p><Link to="/reports">Scholarship reports</Link>: figures by stage and department{user.role === 'placement_officer' || user.role === 'administrator' ? ', CSV download' : ''}.</p>
       )}

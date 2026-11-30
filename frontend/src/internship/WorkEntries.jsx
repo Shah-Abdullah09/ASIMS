@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { api } from '../api.js'
-import { addDays, day, todayIso } from '../common/dates.js'
+import { day } from '../common/dates.js'
 import { TextArea } from '../common/fields.jsx'
+import { LOG_FIELDS, REPORT_FIELDS, weekStarted } from './options.js'
 
 /** Where an entry stands: the Faculty Supervisor's review, or whether it is still to be written. */
-function Status({ entry, due }) {
+export function Status({ entry, due }) {
   if (entry) return <span className={`chip chip-${entry.review_status}`}>{entry.review_status_label}</span>
   return <span className="chip chip-draft">{due ? 'Not written yet' : 'Not due yet'}</span>
 }
@@ -55,22 +56,13 @@ function EntryForm({ title, url, pick, fields, entry, due, onSaved }) {
   )
 }
 
-const LOG_FIELDS = [{ name: 'tasks', label: 'Tasks performed' }]
-const REPORT_FIELDS = [
-  { name: 'tasks_performed', label: 'Tasks assigned and performed', hint: 'Assigned duties and completed tasks.' },
-  { name: 'learning_experience', label: 'Learning experience', hint: 'Skills and knowledge gained.' },
-  { name: 'challenges', label: 'Limitations and challenges', hint: 'Obstacles while fulfilling the tasks.' },
-]
-
 /** Form E: one entry per week, and Form D: three progress reports, written online during the internship. */
 export default function WorkEntries({ request, onSaved }) {
   const base = `/internships/requests/${request.id}`
   const logByWeek = Object.fromEntries(request.activity_log.map((e) => [e.week, e]))
   const reportByNumber = Object.fromEntries(request.progress_reports.map((r) => [r.number, r]))
   const weeks = Array.from({ length: request.duration_weeks }, (_, i) => i + 1)
-  // A week is due once it has started
-  const today = todayIso()
-  const due = (week) => addDays(request.start_date, (week - 1) * 7) <= today
+  const due = (week) => weekStarted(request, week)
   return (
     <>
       <h3>Progress reports (Form D)</h3>

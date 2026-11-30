@@ -9,6 +9,7 @@ import LetterPanel from '../common/LetterPanel.jsx'
 import Timeline from '../common/Timeline.jsx'
 import { PLACEMENT } from '../review/roles.js'
 import { MODE_OPTIONS, STATUS_LABELS, SUPERVISOR_STAGES, historyTitle } from './options.js'
+import WorkReview from './WorkReview.jsx'
 
 /** The DIC chooses the Faculty Supervisor of the student's department, or changes them later. */
 function SupervisorPanel({ request, onSaved }) {
@@ -137,6 +138,9 @@ export default function StaffRequest() {
                 ))}
               </ul>
             </section>
+          )}
+          {request.status === 'in_progress' && (
+            <WorkReview request={request} canReview={user.id === request.supervisor} onSaved={setRequest} />
           )}
           {letter && (
             <section className="review-section" aria-label="Recommendation letter">

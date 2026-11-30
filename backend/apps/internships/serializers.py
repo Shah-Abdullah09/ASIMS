@@ -160,11 +160,13 @@ class StaffInternshipListSerializer(serializers.ModelSerializer):
     registration_id = serializers.CharField(source='student.registration_id', read_only=True, default=None)
     department_name = serializers.CharField(source='student.department.name', read_only=True, default=None)
     company_name = serializers.CharField(source='company.name', read_only=True, default=None)
+    to_review = serializers.IntegerField(read_only=True, help_text='Log entries and progress reports waiting for '
+                                                                   'the Faculty Supervisor')
 
     class Meta:
         model = Internship
         fields = ['id', 'reference', 'status', 'status_label', 'student_name', 'registration_id', 'department_name',
-                  'company_name', 'start_date', 'submitted_at']
+                  'company_name', 'start_date', 'submitted_at', 'to_review']
         read_only_fields = fields
 
 

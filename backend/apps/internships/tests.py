@@ -560,3 +560,12 @@ def test_other_faculty_supervisors_cannot_see_the_internship(api, people, starte
     auth_as(api, make_user(Role.FACULTY_SUPERVISOR, 'dr.other@au.edu.pk', department=people['cs']))
     assert api.get(f'{REVIEW}{started}/').status_code == 404
 
+
+
+def test_the_queue_counts_work_waiting_for_the_supervisor(api, people, started):
+    api.post(f'{REQUESTS}{started}/activity-log/', {'week': 1, 'tasks': 'Induction.'}, format='json')
+    report = api.post(f'{REQUESTS}{started}/progress-reports/', REPORT, format='json').json()['progress_reports'][0]
+    auth_as(api, people['faculty'])
+    assert api.get(REVIEW).json()['results'][0]['to_review'] == 2
+    api.post(f'{REVIEW}{started}/progress-reports/{report["id"]}/review/', {'status': 'accepted'}, format='json')
+    assert api.get(REVIEW).json()['results'][0]['to_review'] == 1

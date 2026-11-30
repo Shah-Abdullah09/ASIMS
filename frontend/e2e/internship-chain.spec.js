@@ -134,4 +134,18 @@ test('an internship request goes from the student to a Faculty Supervisor', asyn
   await expect(page.getByText('You are the Faculty Supervisor of Ali Khan')).toBeVisible()
   await expect(page.getByText('Ali Khan has started the internship')).toBeVisible()
   await shot(page, 'supervisor-notification')
+
+  // ---------- 9. The Faculty Supervisor reviews: week 1 needs revision, progress report 1 accepted ----------
+  await page.goto('/dashboard')
+  await page.getByRole('link', { name: 'Internship requests' }).click()
+  await expect(page.getByRole('link', { name: REQUEST })).toBeVisible()
+  await shot(page, 'supervisor-queue')
+  await page.getByRole('link', { name: REQUEST }).click()
+  const week1Review = page.getByRole('group', { name: 'Review Week 1' })
+  await week1Review.getByLabel(/Remarks/).fill('Name the tools you set up.')
+  await week1Review.getByRole('button', { name: 'Needs revision' }).click()
+  await expect(page.locator('summary', { hasText: 'Week 1' }).getByText('Needs revision')).toBeVisible()
+  await page.getByRole('group', { name: 'Review Progress report 1 (week 2)' }).getByRole('button', { name: 'Accept' }).click()
+  await expect(page.locator('summary', { hasText: 'Progress report 1' }).getByText('Accepted')).toBeVisible()
+  await shot(page, 'supervisor-reviewed')
 })

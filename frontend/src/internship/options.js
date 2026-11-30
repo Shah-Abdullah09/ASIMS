@@ -1,3 +1,5 @@
+import { addDays, todayIso } from '../common/dates.js'
+
 // Labels and choices of the internship request (they match the server's choices).
 
 export const STATUS_LABELS = {
@@ -55,8 +57,20 @@ export const STAFF_QUEUES = {
   dic: 'Requests from your department: forward or return them, and assign a Faculty Supervisor once approved.',
   placement_officer: 'Requests forwarded by the DICs: approve, return or reject them, and handle the recommendation letters.',
   administrator: 'Every internship request at every stage. You can take the Placement Office actions.',
+  faculty_supervisor: 'Your students: their documents, weekly activity log and progress reports to review.',
 }
 export const INTERNSHIP_STAFF = Object.keys(STAFF_QUEUES)
+
+/** Whether a week of the internship has started (its log entry, and a report due that week, can be written). */
+export const weekStarted = (request, week) => addDays(request.start_date, (week - 1) * 7) <= todayIso()
+
+/** The fields of a Form E log entry and of a Form D progress report. */
+export const LOG_FIELDS = [{ name: 'tasks', label: 'Tasks performed' }]
+export const REPORT_FIELDS = [
+  { name: 'tasks_performed', label: 'Tasks assigned and performed', hint: 'Assigned duties and completed tasks.' },
+  { name: 'learning_experience', label: 'Learning experience', hint: 'Skills and knowledge gained.' },
+  { name: 'challenges', label: 'Limitations and challenges', hint: 'Obstacles while fulfilling the tasks.' },
+]
 
 /** Where the DIC chooses the Faculty Supervisor: once the letter is issued, and later to change them. */
 export const SUPERVISOR_STAGES = ['approved', 'supervisor_assigned']

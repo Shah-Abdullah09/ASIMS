@@ -269,3 +269,35 @@ test('during the internship the student writes the weekly log and a progress rep
     tasks_performed: 'Login API.', learning_experience: 'DRF.', challenges: 'None.' })
 }, 15_000)
 
+
+test('the Faculty Supervisor sees their students and reviews the weekly log', async () => {
+  const SUPERVISOR = { id: 30, full_name: 'Dr Amna', role: 'faculty_supervisor', email: 'amna@au.edu.pk', department: 5 }
+  const pending = { id: 5, week: 1, tasks: 'Induction.', review_status: 'pending', review_status_label: 'Waiting for review',
+    review_remarks: '', reviewed_by: null, reviewed_at: null, updated_at: '2026-12-08T09:00:00Z' }
+  const inProgress = { ...SUBMITTED, status: 'in_progress', supervisor: 30, supervisor_name: 'Dr Amna',
+    duration_weeks: 6, progress_weeks: [2, 4, 6], activity_log: [pending], available_actions: [] }
+  mockApi([
+    ['GET', '/internships/review/requests/9/', () => inProgress],
+    ['GET', '/internships/review/requests/', () => ({ count: 1, next: null, previous: null, results: [{ id: 9,
+      reference: 'INT-2026-0009', status: 'in_progress', student_name: 'Ali Khan', registration_id: '233585',
+      department_name: 'Computer Science', company_name: 'Systems Ltd', start_date: '2026-12-01',
+      submitted_at: '2026-11-20T10:00:00Z', to_review: 1 }] })],
+    ['POST', '/internships/review/requests/9/activity-log/5/review/', (body) => ({ ...inProgress,
+      activity_log: [{ ...pending, review_status: body.status, review_status_label: 'Needs revision',
+        review_remarks: body.remarks, reviewed_by: 'Dr Amna' }] })],
+  ], SUPERVISOR)
+  renderAt('/dashboard')
+  await userEvent.click(await screen.findByRole('link', { name: 'Internship requests' }, { timeout: 4000 }))
+  const row = (await screen.findByRole('link', { name: 'INT-2026-0009' })).closest('tr')
+  expect(within(row).getByText('1')).toBeInTheDocument() // waiting for review
+  await userEvent.click(within(row).getByRole('link', { name: 'INT-2026-0009' }))
+
+  const review = await screen.findByRole('group', { name: 'Review Week 1' })
+  expect(screen.getByText('Induction.')).toBeInTheDocument()
+  await userEvent.type(within(review).getByLabelText(/Remarks/), 'Name the tools you used.')
+  await userEvent.click(within(review).getByRole('button', { name: 'Needs revision' }))
+  expect(calls.filter((c) => c.method === 'POST').at(-1).body).toEqual({ status: 'needs_revision',
+    remarks: 'Name the tools you used.' })
+  expect(await screen.findByText('Remarks: Name the tools you used.')).toBeInTheDocument()
+  expect(screen.queryByRole('group', { name: 'Review Week 1' })).not.toBeInTheDocument()
+}, 15_000)

@@ -4,7 +4,8 @@ from apps.accounts.models import Role, User
 from apps.documents.serializers import UploadSerializer, letter_info
 from apps.workflow.serializers import StatusChangeSerializer
 
-from .choices import CLOSED, FORM_C_CRITERIA, MARKS, STUDENT_DOCUMENTS, InternshipStatus, ReviewStatus
+from .choices import (CLOSED, FORM_C_CRITERIA, FORM_C_MARKS, MARKS, STUDENT_DOCUMENTS, InternshipStatus,
+                      ReviewStatus)
 from .deadlines import schedule
 from .models import (ActivityLogEntry, Company, FinalDeadline, Internship, InternshipDocument, InternshipEvaluation,
                      InternshipStatusChange, ProgressReport)
@@ -249,12 +250,17 @@ class StaffInternshipSerializer(InternshipSerializer):
     registration_id = serializers.CharField(source='student.registration_id', read_only=True, default=None)
     department_name = serializers.CharField(source='student.department.name', read_only=True, default=None)
     available_actions = serializers.SerializerMethodField()
+    evaluation_form = serializers.SerializerMethodField()
     staff_view = True
 
     class Meta(InternshipSerializer.Meta):
         fields = [*InternshipSerializer.Meta.fields, 'supervisor', 'student_name', 'student_email', 'registration_id',
-                  'department_name', 'available_actions']
+                  'department_name', 'available_actions', 'evaluation_form']
         read_only_fields = fields
+
+    def get_evaluation_form(self, obj) -> dict:
+        """What the evaluation asks for: the Form C statements and the marks out of each maximum."""
+        return {'form_c_criteria': FORM_C_CRITERIA, 'marks': MARKS, 'form_c_marks': FORM_C_MARKS}
 
     def get_available_actions(self, obj) -> list[dict]:
         return available_actions(self.context['request'].user, obj)

@@ -5,6 +5,7 @@ import { day, when } from '../common/dates.js'
 import { lastRemarks, rejectedAt } from '../common/history.js'
 import StageProgress from '../common/StageProgress.jsx'
 import Timeline from '../common/Timeline.jsx'
+import { EvaluationFacts, PrintForms } from './Evaluation.jsx'
 import InternshipWork from './InternshipWork.jsx'
 import { MODE_OPTIONS, STAGES, STATUS_LABELS, WORK_STAGES, historyTitle } from './options.js'
 
@@ -80,7 +81,17 @@ export default function InternshipStatus() {
           <p>{request.supervisor_name} ({request.supervisor_email}). Contact your supervisor before the internship starts.</p>
         </section>
       )}
+      {request.evaluation && (
+        <section aria-label="Result">
+          <h2>Result</h2>
+          <EvaluationFacts evaluation={request.evaluation} />
+          <button type="button" onClick={() => openProtectedFile(request.summary_url).catch((e) => setError(e.message))}>
+            Download completion summary
+          </button>
+        </section>
+      )}
       {WORK_STAGES.includes(request.status) && <InternshipWork request={request} onSaved={setRequest} />}
+      <PrintForms forms={request.forms} />
 
       <h2>Request</h2>
       <dl className="facts">

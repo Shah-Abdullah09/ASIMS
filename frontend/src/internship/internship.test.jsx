@@ -13,8 +13,8 @@ const DRAFT = { id: 9, reference: 'INT-2026-0009', status: 'draft', status_label
   program_name: 'BS Computer Science', semester: null, company: null, company_detail: null, start_date: null,
   duration_weeks: null, end_date: null, mode: '', supervisor_name: null, supervisor_email: null, letter: null,
   site_supervisor_name: '', site_supervisor_designation: '', site_supervisor_email: '', site_supervisor_phone: '',
-  documents: [], activity_log: [], progress_reports: [], progress_weeks: [], schedule: [], submitted_at: null,
-  status_history: [] }
+  documents: [], activity_log: [], progress_reports: [], progress_weeks: [], schedule: [], forms: [],
+  evaluation: null, summary_url: null, submitted_at: null, status_history: [] }
 const history = (action, from, to, remarks = '', role = 'Student') => ({ action, from_status: from, to_status: to,
   remarks, changed_by: 'X', changed_by_role: role, changed_at: '2026-11-20T10:00:00Z' })
 
@@ -29,10 +29,11 @@ function mockApi(routes, user = STUDENT) {
     calls.push({ method, url, body })
     const hit = routes.find(([m, part]) => m === method && url.includes(part))
     let data = {}
-    if (hit) data = hit[2](body, url)
+    let status = method === 'POST' ? 201 : 200
+    if (hit) [data, status] = [hit[2](body, url), hit[3] ?? status] // a fourth item: an error status
     else if (url.includes('/auth/me/')) data = me
     else if (url.includes('/notifications/')) data = { count: 0, unread: 0, results: [] }
-    return { ok: true, status: method === 'POST' ? 201 : 200, json: async () => data }
+    return { ok: status < 400, status, json: async () => data }
   })
 }
 
@@ -306,3 +307,84 @@ test('the Faculty Supervisor sees their students and reviews the weekly log', as
   expect(await screen.findByText('Remarks: Name the tools you used.')).toBeInTheDocument()
   expect(screen.queryByRole('group', { name: 'Review Week 1' })).not.toBeInTheDocument()
 }, 15_000)
+
+// ---------- completion (phase 11) ----------
+
+const CRITERIA = Array.from({ length: 9 }, (_, i) => `Statement ${i + 1}`)
+const EVALUATION_FORM = { form_c_criteria: CRITERIA, marks: { log_marks: 20, final_report_marks: 30, viva_marks: 20 },
+  form_c_marks: 30 }
+const FINAL_DOCS = ['joining_form', 'acceptance_letter', 'final_report', 'completion_certificate', 'form_c'].map(
+  (kind, i) => ({ id: i + 1, kind, kind_label: kind, original_name: `${kind}.pdf`, size: 1000,
+    uploaded_at: '2026-12-01T09:00:00Z', download_url: `/api/v1/internships/documents/${i + 1}/`, review_status: '',
+    review_note: '' }))
+
+test('the student submits the final work and sees what is still missing', async () => {
+  const inProgress = { ...DRAFT, status: 'in_progress', semester: 7, company: 3, company_detail: COMPANY,
+    start_date: '2026-12-01', duration_weeks: 6, mode: 'on_site', progress_weeks: [2, 4, 6] }
+  mockApi([
+    ['GET', '/internships/requests/9/', () => inProgress],
+    ['POST', '/internships/requests/9/submit-final/', () => ({ action: ['Upload the final internship report.'] }), 400],
+  ])
+  renderAt('/internships/9')
+  await userEvent.click(await screen.findByRole('button', { name: 'Submit final work' }, { timeout: 4000 }))
+  expect(await screen.findByText('Upload the final internship report.')).toBeInTheDocument()
+  expect(calls.some((c) => c.method === 'POST' && c.url.includes('/9/submit-final/'))).toBe(true)
+}, 15_000)
+
+test('the Faculty Supervisor enters Form C and the marks', async () => {
+  const SUPERVISOR = { id: 30, full_name: 'Dr Amna', role: 'faculty_supervisor', email: 'amna@au.edu.pk', department: 5 }
+  const review = { ...SUBMITTED, status: 'faculty_review', supervisor: 30, duration_weeks: 6, progress_weeks: [2, 4, 6],
+    documents: FINAL_DOCS.slice(0, 4), evaluation_form: EVALUATION_FORM, available_actions: [] }
+  mockApi([
+    ['GET', '/internships/review/requests/9/', () => review],
+    ['POST', '/internships/review/requests/9/evaluation/', (body) => ({ ...review, evaluation: { ...body,
+      form_c_total: 36, form_c_marks: '24.0', total: '84.0', grade: 'A-', complete: true } })],
+  ], SUPERVISOR)
+  renderAt('/internships/review/9')
+  const form = await screen.findByRole('form', { name: 'Evaluation' }, { timeout: 4000 })
+  for (let i = 1; i <= 9; i += 1) {
+    await userEvent.selectOptions(within(form).getByLabelText(`${i}. Statement ${i}`), '4')
+  }
+  await userEvent.type(within(form).getByLabelText(/Forms D and E/), '18')
+  await userEvent.type(within(form).getByLabelText(/Final report/), '25')
+  await userEvent.type(within(form).getByLabelText(/Presentation/), '17')
+  await userEvent.click(within(form).getByRole('button', { name: 'Save evaluation' }))
+  expect(calls.find((c) => c.url.includes('/evaluation/')).body).toEqual({ remarks: '', log_marks: '18',
+    final_report_marks: '25', viva_marks: '17', form_c_ratings: [4, 4, 4, 4, 4, 4, 4, 4, 4] })
+  expect(await within(form).findByText('84.0 / 100')).toBeInTheDocument()
+  expect(within(form).getByText('A-')).toBeInTheDocument()
+}, 20_000)
+
+test('Placement asks for a clearer document with a note', async () => {
+  const atPlacement = { ...SUBMITTED, status: 'placement_verification', supervisor: 30, documents: FINAL_DOCS,
+    available_actions: [{ action: 'complete', label: 'Mark internship completed', to_status: 'completed',
+      remarks_required: false }] }
+  mockApi([
+    ['GET', '/internships/review/requests/9/', () => atPlacement],
+    ['POST', '/internships/review/requests/9/documents/4/review/', (body) => ({ ...atPlacement,
+      documents: FINAL_DOCS.map((d) => (d.id === 4 ? { ...d, review_status: body.review_status, review_note: body.note } : d)) })],
+  ], PLACEMENT)
+  renderAt('/internships/review/9')
+  const check = await screen.findByRole('group', { name: 'Check completion_certificate' }, { timeout: 4000 })
+  await userEvent.type(within(check).getByLabelText(/Note on/), 'The stamp is not readable.')
+  await userEvent.click(within(check).getByRole('button', { name: 'Needs clarification' }))
+  expect(calls.find((c) => c.method === 'POST').body).toEqual({ review_status: 'needs_clarification',
+    note: 'The stamp is not readable.' })
+  expect(await screen.findByText('The stamp is not readable.', { selector: 'p' })).toBeInTheDocument()
+}, 15_000)
+
+test('a completed internship shows the student the grade, the summary and the forms', async () => {
+  const completed = { ...DRAFT, status: 'completed', semester: 7, company: 3, company_detail: COMPANY,
+    start_date: '2026-12-01', duration_weeks: 6, mode: 'on_site', summary_url: '/api/v1/internships/summary/9/',
+    evaluation: { log_marks: '18.0', final_report_marks: '25.0', viva_marks: '17.0', form_c_marks: '24.0',
+      form_c_total: 36, total: '84.0', grade: 'A-', remarks: 'Good work.' },
+    forms: [{ title: 'Form E, activity log', url: '/api/v1/internships/forms/9/form-e/' }] }
+  mockApi([['GET', '/internships/requests/9/', () => completed]])
+  renderAt('/internships/9')
+  const result = await screen.findByRole('region', { name: 'Result' }, { timeout: 4000 })
+  expect(within(result).getByText('84.0 / 100')).toBeInTheDocument()
+  expect(within(result).getByText('A-')).toBeInTheDocument()
+  expect(within(result).getByRole('button', { name: 'Download completion summary' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Form E, activity log' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Submit final work/ })).not.toBeInTheDocument()
+})

@@ -1,14 +1,21 @@
-﻿# ASIMS
+# ASIMS
 
 Automated Scholarship and Internship Management System, Air University Multan Campus (FYP).
 
-Release `v1.0` covers the scholarship module end to end: the Need Based Financial Grant application (Form 1) and
-stamp-paper income declarations (Form 2), the approval chain (Placement Office, DAC, Director, Registrar, Vice
-Chancellor), Finance's fee adjustment and the award letter, an automatic document check (OCR), notifications,
-reports and the Administrator's management screens. The internship module follows in `v2.0`.
+**Scholarship module (release `v1.0`):** the Need Based Financial Grant application (Form 1) and stamp-paper
+income declarations (Form 2), the approval chain (Placement Office, DAC, Director, Registrar, Vice Chancellor),
+Finance's fee adjustment and the award letter, an automatic document check (OCR), notifications, reports and the
+Administrator's management screens.
+
+**Internship module (in progress, `v0.9` released, `v2.0` planned):** the student's internship request with a shared
+company list, review by the Departmental Internship Coordinator (DIC), approval by the Placement Office, the
+Internship Recommendation Letter (PDF, signed copy and scan), assignment of a Faculty Supervisor, the joining form
+and internship documents, the weekly activity log (Form E) and progress reports (Form D) reviewed by the Faculty
+Supervisor. Still to come: the final report, the site supervisor's evaluation (Form C), grading, DIC and Placement
+verification, deadlines and reminders, dashboards and internship reports.
 
 ## Stack
-- Backend: Django 5 + Django REST Framework, JWT (SimpleJWT), PostgreSQL; ReportLab (award letter PDF);
+- Backend: Django 5 + Django REST Framework, JWT (SimpleJWT), PostgreSQL; ReportLab (letters as PDF);
   Tesseract through pytesseract and pypdf (document check)
 - Frontend: React (Vite), React Router
 - Tests: pytest, Vitest + Testing Library, Playwright (end to end, with screenshots)
@@ -16,10 +23,12 @@ reports and the Administrator's management screens. The internship module follow
 
 ## Layout
 - `backend/` Django project (`config/`) and apps in `backend/apps/`:
-  `accounts` (login, roles, passwords), `scholarships` (application, chain, finance, letters, reports),
-  `workflow` (reusable approval engine), `audit` (append-only audit log), `documents` (file checks, OCR),
-  `notifications`
-- `frontend/` React app; `frontend/e2e/` the Playwright test
+  `accounts` (login, roles, departments, programs), `scholarships` (application, chain, finance, award letter,
+  reports), `internships` (request, companies, chain, recommendation letter, supervisor, documents, Forms D and E),
+  `workflow` (shared approval engine and chain runner), `audit` (append-only audit log), `documents` (uploads,
+  file checks, OCR, letterhead PDF), `notifications`
+- `frontend/` React app: `src/common/` (shared form fields, decision box, timeline, letter panel, styles),
+  `src/scholarship/`, `src/review/`, `src/internship/`, `src/manage/`; `frontend/e2e/` the Playwright tests
 - `.github/workflows/ci.yml` runs the backend, frontend and end-to-end tests on every push
 
 ## Run the backend
@@ -46,12 +55,14 @@ cd frontend
 npm install
 npm run dev      # http://localhost:5173
 ```
-Tests: `npm test` (unit), `npm run e2e` (whole approval chain in Chrome on a throwaway database; screenshots in
-`frontend/e2e/screenshots/`)
+Tests: `npm test` (unit), `npm run e2e` (the scholarship and internship chains in Chrome on a throwaway database;
+screenshots in `frontend/e2e/screenshots/` and `frontend/e2e/screenshots/internship/`). On Windows run `npm test`
+from a path with an upper-case drive letter (`D:\...`): Vitest fails to start from `d:\...`.
 
 ## Accounts
-Students register themselves and verify their email. Staff accounts are created by the Administrator under
-Manage > Users (an emailed invitation lets them choose their own password).
+Students register themselves (choosing their department and program) and verify their email. Staff accounts are
+created by the Administrator under Manage > Users (an emailed invitation lets them choose their own password); DAC
+members, DICs and Faculty Supervisors belong to a department. Programs are managed under Manage > Programs.
 
 ## Production
 Set `DJANGO_DEBUG=False`, a long random `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` and `CORS_ALLOWED_ORIGINS`.
@@ -59,4 +70,5 @@ HTTPS redirect, secure cookies and HSTS switch on automatically; behind an HTTPS
 `DJANGO_BEHIND_PROXY=True`. Run `python manage.py check --deploy`.
 
 ## Development workflow
-One branch per phase (`phase-N-name`). A phase is merged into `main` and tagged only after its tests pass on CI.
+One branch per phase (`phase-N-name`). A phase is merged into `main` and tagged only after its tests pass on CI
+(backend, frontend and end-to-end; the CI runners use Ubuntu 24.04 and UTC, the app uses Asia/Karachi).

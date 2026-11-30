@@ -42,6 +42,7 @@ class AuditAction(models.TextChoices):
     WORK_SAVED = 'work_saved', 'Internship log or progress report saved'
     WORK_REVIEWED = 'work_reviewed', 'Internship log or progress report reviewed'
     DEADLINE_CHANGED = 'deadline_changed', 'Internship deadline set or changed'
+    EVALUATION_SAVED = 'evaluation_saved', 'Internship evaluation saved'
     RECOMMENDATION_LETTER_GENERATED = 'recommendation_letter', 'Recommendation letter generated'
     SIGNED_RECOMMENDATION_ISSUED = 'signed_recommendation', 'Signed recommendation letter issued'
     WORKFLOW_ACTION = 'workflow_action', 'Workflow action'

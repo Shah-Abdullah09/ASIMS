@@ -1,5 +1,5 @@
-"""The student's work during the internship (Form E weekly log, Form D progress reports) and the Faculty
-Supervisor's review of it. Both kinds of entry follow the same rules (models.SupervisedEntry)."""
+"""The student's work during the internship (documents, Form E weekly log, Form D progress reports) and the
+Faculty Supervisor's review of it. Both kinds of entry follow the same rules (models.SupervisedEntry)."""
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
@@ -9,6 +9,20 @@ from apps.audit.models import AuditAction
 
 from .alerts import work_reviewed, work_saved
 from .choices import ReviewStatus
+from .models import InternshipDocument
+
+
+def store_document(internship, kind, serializer, request):
+    """Save a checked upload (an UploadSerializer) as the internship's document of `kind`, replacing the old file."""
+    doc = internship.documents.filter(kind=kind).first() or InternshipDocument(internship=internship, kind=kind)
+    old = doc.take(serializer.validated_data['file'], serializer.scan_type, request.user)
+    with transaction.atomic():
+        doc.save()
+        record(AuditAction.DOCUMENT_UPLOADED, request=request, target=doc, internship=internship.pk, kind=kind,
+               name=doc.original_name, replaced=bool(old))
+        if old:
+            transaction.on_commit(lambda: old[0].delete(old[1]))
+    return doc
 
 
 def save_entry(internship, model, key, values, request):

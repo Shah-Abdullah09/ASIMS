@@ -7,8 +7,10 @@ from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
+from apps.documents.choices import DocumentReview
+
 from .checklist import slot_rules, missing_slots
-from .choices import ApplicationStatus, DocumentReview, DocumentSlot
+from .choices import ApplicationStatus, DocumentSlot
 from .models import SectionFlag
 from .submission import completion
 

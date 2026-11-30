@@ -578,17 +578,6 @@ class ActionSerializer(BaseActionSerializer):
     percentage = serializers.IntegerField(required=False, allow_null=True, default=None)
 
 
-class DocumentReviewSerializer(serializers.Serializer):
-    review_status = serializers.ChoiceField(choices=m.DocumentReview.choices)
-    note = serializers.CharField(required=False, allow_blank=True, max_length=500, default='')
-
-    def validate(self, attrs):
-        attrs['note'] = attrs['note'].strip()
-        if attrs['review_status'] == m.DocumentReview.NEEDS_CLARIFICATION and not attrs['note']:
-            raise serializers.ValidationError({'note': 'Say what is unclear, so the student knows what to fix.'})
-        return attrs
-
-
 class FlagCreateSerializer(serializers.Serializer):
     section = serializers.ChoiceField(choices=m.FlagSection.choices)
     note = serializers.CharField(max_length=500)

@@ -4,7 +4,7 @@ import { day } from '../common/dates.js'
 import { Input } from '../common/fields.jsx'
 import FilePicker from '../common/FilePicker.jsx'
 import { checkFile, fileSize, uploadError } from '../common/files.js'
-import { DOCUMENT_KINDS, scheduleItem } from './options.js'
+import { DOCUMENT_KINDS, DOCUMENT_REVIEW, scheduleItem } from './options.js'
 import WorkEntries from './WorkEntries.jsx'
 
 const SITE_FIELDS = ['site_supervisor_name', 'site_supervisor_designation', 'site_supervisor_email', 'site_supervisor_phone']
@@ -84,6 +84,12 @@ function DocumentRow({ request, entry, doc, item, onSaved }) {
             onClick={() => openProtectedFile(doc.download_url).catch((e) => setError(e.message))}>View</button>
         </p>
       ) : <p className="field-hint">Not uploaded yet.</p>}
+      {doc?.review_status && (
+        <p>
+          <span className={`chip chip-${doc.review_status}`}>{DOCUMENT_REVIEW[doc.review_status]}</span>
+          {doc.review_note && <span className="field-hint"> {doc.review_note}</span>}
+        </p>
+      )}
       <div className="doc-upload">
         <FilePicker label={busy ? 'Uploading...' : doc ? 'Replace' : 'Upload'} disabled={busy}
           ariaLabel={`Upload ${entry.label}`} onPick={send} />
@@ -93,16 +99,26 @@ function DocumentRow({ request, entry, doc, item, onSaved }) {
   )
 }
 
-/** The student's work once the Faculty Supervisor is assigned: the site supervisor, the documents and, before the
- * internship has started, the button that starts it. */
+// The next step the student takes at each stage: [endpoint, button, what to do first]
+const NEXT_STEP = {
+  supervisor_assigned: ['start', 'Start internship',
+    'When you join the company, record your site supervisor, upload the joining form and start the internship.'],
+  in_progress: ['submit-final', 'Submit final work', 'When every week and progress report is written and the final '
+    + 'report and completion certificate are uploaded, submit the final work to your Faculty Supervisor.'],
+  documents_incomplete: ['resubmit-documents', 'Send documents to the Placement Office', 'The Placement Office asked '
+    + 'for documents: replace those marked "Needs clarification", then send them back.'],
+}
+
+/** The student's work once the Faculty Supervisor is assigned: the site supervisor, the documents, the weekly log
+ * and progress reports, and the next step (start, submit the final work, or send corrected documents). */
 export default function InternshipWork({ request, onSaved }) {
   const [errors, setErrors] = useState({})
-  const notStarted = request.status === 'supervisor_assigned'
+  const [endpoint, label, help] = NEXT_STEP[request.status]
 
-  async function start() {
+  async function next() {
     setErrors({})
     try {
-      onSaved(await api(`/internships/requests/${request.id}/start/`, { method: 'POST' }))
+      onSaved(await api(`/internships/requests/${request.id}/${endpoint}/`, { method: 'POST' }))
     } catch (err) {
       setErrors(err.data && typeof err.data === 'object' ? err.data : { detail: err.message })
     }
@@ -113,10 +129,7 @@ export default function InternshipWork({ request, onSaved }) {
   return (
     <section aria-label="Internship documents">
       <h2>Your internship</h2>
-      {notStarted && (
-        <p className="notice">When you join the company, record your site supervisor, upload the joining form and
-          start the internship.</p>
-      )}
+      <p className="notice">{help}</p>
       <SiteSupervisor request={request} onSaved={onSaved} />
       <h3>Documents</h3>
       <ul className="doc-list">
@@ -125,13 +138,11 @@ export default function InternshipWork({ request, onSaved }) {
             item={scheduleItem(request, entry.kind)} onSaved={onSaved} />
         ))}
       </ul>
-      {notStarted && (
-        <div className="actions">
-          <button type="button" onClick={start}>Start internship</button>
-        </div>
-      )}
-      {problems.length > 0 && <p className="field-error" role="alert">{problems.join(' ')}</p>}
       {request.status === 'in_progress' && <WorkEntries request={request} onSaved={onSaved} />}
+      <div className="actions">
+        <button type="button" onClick={next}>{label}</button>
+      </div>
+      {problems.length > 0 && <p className="field-error" role="alert">{problems.join(' ')}</p>}
     </section>
   )
 }

@@ -19,14 +19,15 @@ from apps.accounts.permissions import has_role
 from apps.audit.log import record
 from apps.audit.models import AuditAction
 from apps.documents.paths import stored_name
-from apps.documents.serializers import SignedLetterSerializer
+from apps.documents.choices import DocumentReview
+from apps.documents.serializers import DocumentReviewSerializer, SignedLetterSerializer
 from apps.documents.validation import inspect_upload
 from apps.documents.views import letter_response, private_file
 from apps.workflow.views import run_action
 
 from .access import PLACEMENT, STAFF_ROLES, can_open, visible_cases
 from .checklist import build_checklist, max_files
-from .choices import ApplicationStatus, DocumentReview
+from .choices import ApplicationStatus
 from .declarations import sync_declarations
 from .alerts import signed_letter_ready
 from .doccheck import run_document_check
@@ -35,7 +36,7 @@ from .models import (Application, ApplicationDocument, AwardLetter, Declaration,
 from .serializers import (SECTIONS, ActionSerializer, ApplicationCreateSerializer, ApplicationDetailSerializer,
                           CycleAdminSerializer,
                           ApplicationListSerializer, CycleSerializer, DeclarationSerializer,
-                          DocumentReplaceSerializer, DocumentReviewSerializer, DocumentSerializer,
+                          DocumentReplaceSerializer, DocumentSerializer,
                           DocumentUploadSerializer, FeeAdjustmentSerializer, FlagCreateSerializer,
                           ForwardAllSerializer, InterviewSerializer,
                           ReceiveSerializer, ReviewListSerializer,
@@ -200,8 +201,7 @@ class StudentApplicationViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, 
         serializer.is_valid(raise_exception=True)
         upload = serializer.validated_data['file']
         replaced = doc.original_name
-        old = doc.take(upload, self._inspect(upload), request.user)
-        doc.clear_review()  # a new file has to be checked again
+        old = doc.take(upload, self._inspect(upload), request.user)  # clears Placement's check
         with transaction.atomic():
             doc.save()
             record(AuditAction.DOCUMENT_REPLACED, request=request, target=doc, application=app.pk, slot=doc.slot,
@@ -487,10 +487,7 @@ class StaffApplicationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, 
         with transaction.atomic():
             app = self._placement_case(pk)
             doc = get_object_or_404(app.documents.select_related('uploaded_by'), pk=doc_id)
-            doc.review_status = serializer.validated_data['review_status']
-            doc.review_note = serializer.validated_data['note']
-            doc.reviewed_by, doc.reviewed_at = request.user, timezone.now()
-            doc.save(update_fields=['review_status', 'review_note', 'reviewed_by', 'reviewed_at'])
+            doc.review(serializer.validated_data['review_status'], serializer.validated_data['note'], request.user)
             record(AuditAction.DOCUMENT_REVIEWED, request=request, target=doc, application=app.pk, slot=doc.slot,
                    review_status=doc.review_status, note=doc.review_note)
         return Response(DocumentSerializer(doc).data)

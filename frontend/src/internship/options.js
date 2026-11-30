@@ -10,14 +10,20 @@ export const STATUS_LABELS = {
   approved: 'Approved, letter issued',
   supervisor_assigned: 'Supervisor assigned',
   in_progress: 'Internship in progress',
+  faculty_review: 'Under Faculty Review',
+  dic_verification: 'Under DIC Verification',
+  placement_verification: 'Under Placement Verification',
+  documents_incomplete: 'Documents Incomplete',
+  completed: 'Completed',
   rejected: 'Rejected',
 }
 
 /** The request chain in order, for the progress line. */
-export const STAGES = ['dic_review', 'placement_approval', 'approved', 'supervisor_assigned', 'in_progress']
+export const STAGES = ['dic_review', 'placement_approval', 'approved', 'supervisor_assigned', 'in_progress',
+  'faculty_review', 'dic_verification', 'placement_verification', 'completed']
 
 /** Where the student adds documents and the site supervisor: once the Faculty Supervisor is assigned. */
-export const WORK_STAGES = ['supervisor_assigned', 'in_progress']
+export const WORK_STAGES = ['supervisor_assigned', 'in_progress', 'documents_incomplete']
 
 /** The documents the student uploads (all four are needed to complete the internship). */
 export const DOCUMENT_KINDS = [
@@ -47,6 +53,15 @@ const ACTION_LABELS = {
   reject: 'Not approved',
   assign_supervisor: 'Faculty Supervisor assigned',
   start: 'Internship started',
+  submit_final: 'Final work submitted',
+  return_final: 'Final work returned to the student',
+  submit_evaluation: 'Evaluated and graded',
+  verify: 'Verified and forwarded to the Placement Office',
+  return_to_supervisor: 'Returned to the Faculty Supervisor',
+  return_to_student: 'Returned to the student',
+  complete: 'Completed: all documents verified',
+  return_documents: 'Returned for documents',
+  resubmit_documents: 'Documents sent again',
 }
 
 /** One line of the history: what happened and by whom. */
@@ -67,6 +82,9 @@ export const weekStarted = (request, week) => addDays(request.start_date, (week 
 /** The due date of an item of the internship (`key`: report-<n>, week-<n> or a document kind), as the server
  * schedules it: { due_on, done, overdue }, or undefined before the internship starts. */
 export const scheduleItem = (request, key) => request.schedule.find((item) => item.key === key)
+
+/** The Placement Office's check of a document at the final verification. */
+export const DOCUMENT_REVIEW = { verified: 'Verified', needs_clarification: 'Needs clarification' }
 
 /** The fields of a Form E log entry and of a Form D progress report. */
 export const LOG_FIELDS = [{ name: 'tasks', label: 'Tasks performed' }]

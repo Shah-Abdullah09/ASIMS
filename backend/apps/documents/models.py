@@ -1,7 +1,9 @@
+from django.conf import settings
 from django.core.files.base import ContentFile
 from django.db import models, transaction
 from django.utils import timezone
 
+from .choices import DocumentReview
 from .paths import stored_name
 
 
@@ -27,6 +29,31 @@ class UploadedFile(models.Model):
         self.content_type, self.size = content_type, upload.size
         self.uploaded_by, self.uploaded_at = user, timezone.now()
         return old
+
+
+class ReviewedFile(UploadedFile):
+    """An uploaded file the Placement Office checks: Verified, or Needs clarification with a note the student sees.
+    A new upload clears the check, since the new file has to be checked again."""
+    review_status = models.CharField(max_length=20, choices=DocumentReview.choices, blank=True)
+    review_note = models.CharField(max_length=500, blank=True)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                    related_name='+')
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        abstract = True
+
+    def take(self, upload, scan_type, user):
+        old = super().take(upload, scan_type, user)
+        self.clear_review()
+        return old
+
+    def clear_review(self):
+        self.review_status, self.review_note, self.reviewed_by, self.reviewed_at = '', '', None, None
+
+    def review(self, status, note, user):
+        self.review_status, self.review_note, self.reviewed_by, self.reviewed_at = status, note, user, timezone.now()
+        self.save(update_fields=['review_status', 'review_note', 'reviewed_by', 'reviewed_at'])
 
 
 class IssuedLetter(models.Model):

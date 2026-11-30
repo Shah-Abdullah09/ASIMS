@@ -284,7 +284,8 @@ PDF = b'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF'
 
 
 def pdf_text(response):
-    return PdfReader(BytesIO(b''.join(response.streaming_content))).pages[0].extract_text()
+    content = b''.join(response.streaming_content) if response.streaming else response.content
+    return PdfReader(BytesIO(content)).pages[0].extract_text()
 
 
 def test_approval_generates_the_letter_to_the_company(api, people, approved):
@@ -625,3 +626,225 @@ def test_reminders_go_out_once_a_week(api, people, started, django_capture_on_co
     assert titles(people['faculty'])[-1] == 'Reminder: 1 item(s) of Student waiting for your review'
     assert any(m.subject.startswith('ASIMS: Reminder') and m.to == [people['student'].email] for m in mail.outbox)
     assert run() == 'Reminded 0 student(s) and 0 supervisor(s).'  # not again within the week
+
+
+# ---------- final work, evaluation and DIC verification ----------
+
+def write_all(api, internship_id, weeks=8):
+    """The student writes every log week and the three progress reports."""
+    for week in range(1, weeks + 1):
+        api.post(f'{REQUESTS}{internship_id}/activity-log/', {'week': week, 'tasks': f'Week {week} tasks.'},
+                 format='json')
+    for number in (1, 2, 3):
+        api.post(f'{REQUESTS}{internship_id}/progress-reports/', {**REPORT, 'number': number}, format='json')
+
+
+def accept_all(api, internship_id):
+    """The Faculty Supervisor accepts every entry (api is logged in as the supervisor)."""
+    detail = api.get(f'{REVIEW}{internship_id}/').json()
+    for kind, key in (('activity-log', 'activity_log'), ('progress-reports', 'progress_reports')):
+        for entry in detail[key]:
+            api.post(f'{REVIEW}{internship_id}/{kind}/{entry["id"]}/review/', {'status': 'accepted'}, format='json')
+
+
+EVALUATION = {'form_c_ratings': [4] * 9, 'log_marks': '18', 'final_report_marks': '25', 'viva_marks': '17'}
+
+
+@pytest.fixture
+def submitted_final(api, people, started):
+    """The student has written everything, uploaded the final documents and submitted the final work."""
+    write_all(api, started)
+    for kind in ('acceptance_letter', 'final_report', 'completion_certificate'):
+        api.post(f'{REQUESTS}{started}/documents/', {'kind': kind, 'file': upload(f'{kind}.pdf')})
+    response = api.post(f'{REQUESTS}{started}/submit-final/', format='json')
+    assert response.json()['status'] == 'faculty_review'
+    return started
+
+
+def test_final_work_needs_the_final_documents_and_every_entry(api, people, started):
+    with pytest.raises(ValidationError) as exc:
+        RUNNER.perform(started, 'submit_final', people['student'])
+    problems = ' '.join(exc.value.detail['action'])
+    assert 'final internship report' in problems and 'week(s) 1, 2, 3' in problems and 'progress reports' in problems
+
+
+def test_supervisor_evaluates_and_the_grade_is_worked_out(api, people, submitted_final):
+    auth_as(api, people['faculty'])
+    url = f'{REVIEW}{submitted_final}/evaluation/'
+    assert api.post(url, {'form_c_ratings': [4] * 8}, format='json').status_code == 400
+    assert api.post(url, {'form_c_ratings': [6] * 9}, format='json').status_code == 400
+    assert api.post(url, {'viva_marks': '21'}, format='json').status_code == 400
+    evaluation = api.post(url, EVALUATION, format='json').json()['evaluation']
+    assert (evaluation['form_c_total'], evaluation['form_c_marks']) == (36, '24.0')  # 36 / 45 x 30
+    assert (evaluation['total'], evaluation['grade'], evaluation['complete']) == ('84.0', 'A-', True)
+
+    auth_as(api, people['student'])
+    assert api.get(f'{REQUESTS}{submitted_final}/').json()['evaluation'] is None  # only once completed
+    auth_as(api, people['dic'])
+    assert api.post(url, EVALUATION, format='json').status_code == 403
+
+
+def test_evaluation_is_submitted_only_on_accepted_work_with_form_c(api, people, submitted_final,
+                                                                  django_capture_on_commit_callbacks):
+    auth_as(api, people['faculty'])
+    api.post(f'{REVIEW}{submitted_final}/evaluation/', EVALUATION, format='json')
+    early = api.post(f'{REVIEW}{submitted_final}/actions/', {'action': 'submit_evaluation'}, format='json')
+    assert early.status_code == 400
+    assert any('Form C' in p for p in early.json()['action']) and any('Accept' in p for p in early.json()['action'])
+
+    accept_all(api, submitted_final)
+    api.post(f'{REVIEW}{submitted_final}/form-c/', {'file': upload('form-c.pdf')})
+    with django_capture_on_commit_callbacks(execute=True):
+        done = api.post(f'{REVIEW}{submitted_final}/actions/', {'action': 'submit_evaluation'}, format='json')
+    assert done.json()['status'] == 'dic_verification'
+    assert 'form_c' in [d['kind'] for d in done.json()['documents']]
+    reference = Internship.objects.get(pk=submitted_final).reference
+    assert titles(people['dic'])[-1] == f'Internship request {reference} is waiting for you (Under DIC Verification)'
+
+
+def test_supervisor_returns_the_final_work_to_the_student(api, people, submitted_final):
+    auth_as(api, people['faculty'])
+    returned = api.post(f'{REVIEW}{submitted_final}/actions/', {'action': 'return_final',
+                                                               'remarks': 'Expand the final report.'}, format='json')
+    assert returned.json()['status'] == 'in_progress'
+    assert titles(people['student'])[-1].endswith('was returned to you by your Faculty Supervisor')
+
+
+@pytest.fixture
+def evaluated(api, people, submitted_final):
+    auth_as(api, people['faculty'])
+    api.post(f'{REVIEW}{submitted_final}/evaluation/', EVALUATION, format='json')
+    accept_all(api, submitted_final)
+    api.post(f'{REVIEW}{submitted_final}/form-c/', {'file': upload('form-c.pdf')})
+    api.post(f'{REVIEW}{submitted_final}/actions/', {'action': 'submit_evaluation'}, format='json')
+    return submitted_final
+
+
+@pytest.mark.parametrize('action, stage', [('verify', 'placement_verification'),
+                                           ('return_to_supervisor', 'faculty_review'),
+                                           ('return_to_student', 'in_progress')])
+def test_dic_verifies_or_returns(api, people, evaluated, action, stage):
+    auth_as(api, people['dic'])
+    detail = api.get(f'{REVIEW}{evaluated}/').json()
+    assert [a['action'] for a in detail['available_actions']] == ['verify', 'return_to_supervisor',
+                                                                  'return_to_student']
+    assert detail['evaluation']['grade'] == 'A-'  # the DIC sees the grade it verifies
+    moved = api.post(f'{REVIEW}{evaluated}/actions/', {'action': action, 'remarks': 'Checked.'}, format='json')
+    assert moved.json()['status'] == stage
+
+
+
+# ---------- Placement final verification and completion ----------
+
+@pytest.fixture
+def at_placement(api, people, evaluated):
+    """The DIC has verified the record; the api is logged in as the Placement Officer."""
+    auth_as(api, people['dic'])
+    api.post(f'{REVIEW}{evaluated}/actions/', {'action': 'verify'}, format='json')
+    auth_as(api, people['placement'])
+    return evaluated
+
+
+def documents(api, internship_id):
+    return {d['kind']: d for d in api.get(f'{REVIEW}{internship_id}/').json()['documents']}
+
+
+def review(api, internship_id, doc, status='verified', note=''):
+    return api.post(f'{REVIEW}{internship_id}/documents/{doc["id"]}/review/', {'review_status': status, 'note': note},
+                    format='json')
+
+
+def test_placement_completes_only_with_every_document_verified(api, people, at_placement):
+    docs = documents(api, at_placement)
+    assert sorted(docs) == ['acceptance_letter', 'completion_certificate', 'final_report', 'form_c', 'joining_form']
+    assert review(api, at_placement, docs['form_c'], 'needs_clarification').status_code == 400  # needs a note
+    for doc in list(docs.values())[:-1]:
+        review(api, at_placement, doc)
+    early = api.post(f'{REVIEW}{at_placement}/actions/', {'action': 'complete'}, format='json')
+    assert early.status_code == 400 and early.json()['action'][1].endswith('not verified yet.')
+    auth_as(api, people['dic'])
+    assert review(api, at_placement, docs['form_c']).status_code == 403
+
+
+def test_a_document_to_fix_goes_to_the_student_and_comes_straight_back(api, people, at_placement,
+                                                                      django_capture_on_commit_callbacks):
+    docs = documents(api, at_placement)
+    review(api, at_placement, docs['completion_certificate'], 'needs_clarification', 'The stamp is not readable.')
+    with django_capture_on_commit_callbacks(execute=True):
+        returned = api.post(f'{REVIEW}{at_placement}/actions/', {'action': 'return_documents',
+                                                                 'remarks': 'Upload a clear certificate.'},
+                            format='json')
+    assert returned.json()['status'] == 'documents_incomplete'
+    assert any(m.subject.endswith('needs some documents corrected') for m in mail.outbox)
+
+    auth_as(api, people['student'])
+    assert api.post(f'{REQUESTS}{at_placement}/resubmit-documents/', format='json').status_code == 400
+    api.post(f'{REQUESTS}{at_placement}/documents/', {'kind': 'completion_certificate', 'file': upload('clear.pdf')})
+    back = api.post(f'{REQUESTS}{at_placement}/resubmit-documents/', format='json').json()
+    assert back['status'] == 'placement_verification'  # straight back to Placement, not through the supervisor
+    assert next(d for d in back['documents'] if d['kind'] == 'completion_certificate')['review_status'] == ''
+
+
+def test_completed_internship_shows_the_grade_and_the_summary(api, people, at_placement):
+    for doc in documents(api, at_placement).values():
+        review(api, at_placement, doc)
+    completed = api.post(f'{REVIEW}{at_placement}/actions/', {'action': 'complete'}, format='json')
+    assert completed.json()['status'] == 'completed'
+
+    auth_as(api, people['student'])
+    mine = api.get(f'{REQUESTS}{at_placement}/').json()
+    assert (mine['evaluation']['total'], mine['evaluation']['grade']) == ('84.0', 'A-')
+    text = pdf_text(api.get(mine['summary_url']))
+    for expected in ['INTERNSHIP COMPLETION SUMMARY', 'Systems Ltd', 'Mr Bilal Ahmed', '84.0 / 100', 'A-',
+                     '24.0 / 30 (ratings 36 / 45)', 'Evaluated by Faculty_Supervisor']:
+        assert expected in text, expected
+    auth_as(api, people['other_student'])
+    assert api.get(mine['summary_url']).status_code == 404
+    auth_as(api, people['student'])
+    assert api.post(REQUESTS, {}, format='json').status_code == 201  # a new internship after completing one
+
+
+
+# ---------- printed Forms D and E ----------
+
+def all_pages(response):
+    return '\n'.join(page.extract_text() for page in PdfReader(BytesIO(response.content)).pages)
+
+
+def test_forms_d_and_e_are_filled_in_with_the_students_work(api, people, started):
+    assert api.get(f'{REQUESTS}{started}/').json()['forms'] == []
+    write_all(api, started)
+    forms = api.get(f'{REQUESTS}{started}/').json()['forms']
+    assert [f['title'] for f in forms] == ['Form D, progress report 1', 'Form D, progress report 2',
+                                           'Form D, progress report 3', 'Form E, activity log']
+
+    form_d = all_pages(api.get(forms[1]['url']))  # report 2: weeks 3-4 of an internship from 1 December 2026
+    for expected in ['FORM D - STUDENT INTERNSHIP - PROGRESS FORM', '15 December 2026 to 28 December 2026',
+                     'Number 2 (4th week)', 'Built the login API.', 'Django REST framework.', 'Slow test machine.',
+                     'Mr Bilal Ahmed, Engineering Manager', 'Student intern signature']:
+        assert expected in form_d, expected
+
+    form_e = all_pages(api.get(forms[3]['url']))
+    for expected in ['FORM E - STUDENT INTERNSHIP - ACTIVITY LOG', 'Week 1', 'Week 8 tasks.', 'Completion date',
+                     'Site supervisor signature', 'Faculty supervisor signature']:
+        assert expected in form_e, expected
+
+
+def test_forms_are_private_and_only_for_written_work(api, people, started):
+    api.post(f'{REQUESTS}{started}/progress-reports/', REPORT, format='json')
+    base = f'/api/v1/internships/forms/{started}'
+    assert api.get(f'{base}/form-d-2/').status_code == 404  # not written yet
+    assert api.get(f'{base}/form-e/').status_code == 404
+    auth_as(api, people['other_student'])
+    assert api.get(f'{base}/form-d-1/').status_code == 404
+    auth_as(api, people['faculty'])
+    assert api.get(f'{base}/form-d-1/').status_code == 200
+
+
+def test_long_text_continues_on_a_new_page(api, people, started):
+    for week in range(1, 9):
+        api.post(f'{REQUESTS}{started}/activity-log/', {'week': week, 'tasks': 'Worked on the API. ' * 60},
+                 format='json')
+    response = api.get(f'/api/v1/internships/forms/{started}/form-e/')
+    assert len(PdfReader(BytesIO(response.content)).pages) > 1
+    assert 'Faculty supervisor signature' in all_pages(response)

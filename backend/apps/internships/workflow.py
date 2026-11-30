@@ -1,10 +1,16 @@
-"""The internship request chain:
+"""The internship chain:
 
 Draft -> Submitted to DIC -> Pending Placement approval -> Approved, letter issued -> Supervisor assigned ->
-Internship in progress. The DIC forwards the request or returns it to the student; the Placement Office approves,
-returns or rejects it; the DIC then assigns a Faculty Supervisor of the student's department; the student starts the
-internship after uploading the joining form. A returned request is corrected and submitted to
-the DIC again. A rejection ends it.
+Internship in progress -> Under Faculty Review -> Under DIC Verification -> Under Placement Verification -> Completed.
+
+- The DIC forwards the request or returns it to the student (who corrects and submits it again); the Placement Office
+  approves, returns or rejects it (a rejection ends it).
+- The DIC assigns a Faculty Supervisor of the student's department; the student starts the internship after
+  uploading the joining form, and submits the final work at the end.
+- The Faculty Supervisor returns the final work or evaluates and grades it; the DIC verifies, or returns it to the
+  supervisor or the student.
+- The Placement Office checks every document and completes the internship, or asks for documents (Documents
+  Incomplete) and the student sends them back.
 
 The Administrator sees every stage but takes only the Placement Office actions."""
 from django.db import transaction
@@ -14,12 +20,14 @@ from rest_framework.exceptions import ValidationError
 from apps.accounts.models import PLACEMENT_ROLES as PLACEMENT, Role
 from apps.audit.log import record
 from apps.audit.models import AuditAction
+from apps.documents.choices import DocumentReview
 from apps.workflow.chain import Chain
 from apps.workflow.engine import Transition, Workflow, WorkflowError
 
 from .alerts import request_moved, supervisor_assigned
-from .choices import DocumentKind
+from .choices import DocumentKind, ReviewStatus
 from .choices import InternshipStatus as S
+from .deadlines import FINAL_DOCUMENTS
 from .letters import issue_recommendation_letter
 from .models import Internship, InternshipStatusChange
 
@@ -36,6 +44,10 @@ def own_department(user, internship):
     return user.department_id is not None and user.department_id == internship.student.department_id
 
 
+def own_supervisor(user, internship):
+    return internship.supervisor_id == user.pk
+
+
 TRANSITIONS = [
     Transition('submit', 'Submit to DIC', S.DRAFT, S.DIC_REVIEW, (Role.STUDENT,), scope=own_request),
     Transition('resubmit', 'Submit to DIC again', S.RETURNED, S.DIC_REVIEW, (Role.STUDENT,), scope=own_request),
@@ -49,10 +61,27 @@ TRANSITIONS = [
     Transition('assign_supervisor', 'Assign supervisor', S.APPROVED, S.SUPERVISOR_ASSIGNED, (Role.DIC,),
                scope=own_department),
     Transition('start', 'Start internship', S.SUPERVISOR_ASSIGNED, S.IN_PROGRESS, (Role.STUDENT,), scope=own_request),
+    Transition('submit_final', 'Submit final work', S.IN_PROGRESS, S.FACULTY_REVIEW, (Role.STUDENT,),
+               scope=own_request),
+    Transition('return_final', 'Return to student', S.FACULTY_REVIEW, S.IN_PROGRESS, (Role.FACULTY_SUPERVISOR,),
+               remarks_required=True, scope=own_supervisor),
+    Transition('submit_evaluation', 'Submit evaluation and grade', S.FACULTY_REVIEW, S.DIC_VERIFICATION,
+               (Role.FACULTY_SUPERVISOR,), scope=own_supervisor),
+    Transition('verify', 'Verify and forward to Placement Office', S.DIC_VERIFICATION, S.PLACEMENT_VERIFICATION,
+               (Role.DIC,), scope=own_department),
+    Transition('return_to_supervisor', 'Return to Faculty Supervisor', S.DIC_VERIFICATION, S.FACULTY_REVIEW,
+               (Role.DIC,), remarks_required=True, scope=own_department),
+    Transition('return_to_student', 'Return to student', S.DIC_VERIFICATION, S.IN_PROGRESS, (Role.DIC,),
+               remarks_required=True, scope=own_department),
+    Transition('complete', 'Mark internship completed', S.PLACEMENT_VERIFICATION, S.COMPLETED, PLACEMENT),
+    Transition('return_documents', 'Return for documents', S.PLACEMENT_VERIFICATION, S.DOCUMENTS_INCOMPLETE, PLACEMENT,
+               remarks_required=True),
+    Transition('resubmit_documents', 'Send documents to the Placement Office', S.DOCUMENTS_INCOMPLETE,
+               S.PLACEMENT_VERIFICATION, (Role.STUDENT,), scope=own_request),
 ]
 
 # The student uploads documents and records the site supervisor once the Faculty Supervisor is assigned
-DOCUMENT_STAGES = (S.SUPERVISOR_ASSIGNED, S.IN_PROGRESS)
+DOCUMENT_STAGES = (S.SUPERVISOR_ASSIGNED, S.IN_PROGRESS, S.DOCUMENTS_INCOMPLETE)
 
 CHAIN = Workflow(TRANSITIONS, S.choices)
 
@@ -81,8 +110,65 @@ def check_joined(internship):
         raise ValidationError(problems)
 
 
+def check_final_ready(internship):
+    """The final work: the final report and completion certificate uploaded, every log week and progress report
+    written."""
+    problems = []
+    documents = set(internship.documents.values_list('kind', flat=True))
+    problems += [f'Upload the {kind.label.lower()}.' for kind in FINAL_DOCUMENTS if kind not in documents]
+    weeks = set(internship.activity_log.values_list('week', flat=True))
+    if missing := [w for w in range(1, internship.duration_weeks + 1) if w not in weeks]:
+        problems.append(f'Write the activity log for week(s) {", ".join(map(str, missing))}.')
+    if internship.progress_reports.count() < len(internship.progress_weeks):
+        problems.append('Write all three progress reports.')
+    if problems:
+        raise ValidationError({'action': problems})
+
+
+def check_evaluation(internship):
+    """Grades are given only on accepted work, with the site supervisor's Form C and every mark entered."""
+    problems = []
+    evaluation = getattr(internship, 'evaluation', None)
+    if evaluation is None or not evaluation.complete:
+        problems.append('Enter the nine Form C ratings and all the marks.')
+    if not internship.documents.filter(kind=DocumentKind.FORM_C).exists():
+        problems.append('Upload the signed Form C.')
+    waiting = [e.title for e in [*internship.progress_reports.all(), *internship.activity_log.all()]
+               if e.review_status != ReviewStatus.ACCEPTED]
+    if waiting:
+        problems.append(f'Accept the {", ".join(waiting)} first.')
+    if problems:
+        raise ValidationError({'action': problems})
+
+
+def check_documents_verified(internship):
+    """Completed only when every document (Form C included) is there and verified by the Placement Office."""
+    documents = {d.kind: d for d in internship.documents.all()}
+    problems = [f'{kind.label}: not uploaded.' for kind in DocumentKind if kind not in documents]
+    problems += [f'{d.get_kind_display()}: not verified yet.' for d in documents.values()
+                 if d.review_status != DocumentReview.VERIFIED]
+    if problems:
+        raise ValidationError({'action': ['The internship cannot be completed yet.', *problems]})
+
+
+def check_documents_returnable(internship):
+    if not internship.documents.filter(review_status=DocumentReview.NEEDS_CLARIFICATION).exists():
+        raise ValidationError({'action': 'Mark at least one document "Needs clarification" first, so the student '
+                                         'knows what to fix.'})
+
+
+def check_documents_fixed(internship):
+    if unclear := [d.get_kind_display() for d in internship.documents.all()
+                   if d.review_status == DocumentReview.NEEDS_CLARIFICATION]:
+        raise ValidationError({'action': f'Replace these documents first: {", ".join(unclear)}.'})
+
+
 CHECKS = {('submit', S.DRAFT): check_complete, ('resubmit', S.RETURNED): check_complete,
-          ('assign_supervisor', S.APPROVED): check_supervisor, ('start', S.SUPERVISOR_ASSIGNED): check_joined}
+          ('assign_supervisor', S.APPROVED): check_supervisor, ('start', S.SUPERVISOR_ASSIGNED): check_joined,
+          ('submit_final', S.IN_PROGRESS): check_final_ready, ('submit_evaluation', S.FACULTY_REVIEW): check_evaluation,
+          ('complete', S.PLACEMENT_VERIFICATION): check_documents_verified,
+          ('return_documents', S.PLACEMENT_VERIFICATION): check_documents_returnable,
+          ('resubmit_documents', S.DOCUMENTS_INCOMPLETE): check_documents_fixed}
 
 
 def update_internship(internship, transition, user, remarks, values):

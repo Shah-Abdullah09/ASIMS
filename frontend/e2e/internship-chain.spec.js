@@ -1,4 +1,4 @@
-// The internship request chain in a real browser, one role after another, with a numbered screenshot of every
+// The whole internship chain in a real browser, one role after another, with a numbered screenshot of every
 // screen in e2e/screenshots/internship/. The seed (seed_e2e) gives the student Ali Khan, enrolled in BS Computer
 // Science, a DIC and a Faculty Supervisor of Computer Science; the request is made from scratch here.
 import { expect, test } from '@playwright/test'
@@ -8,13 +8,16 @@ const SCAN = { name: 'signed-recommendation.pdf', mimeType: 'application/pdf', b
 const REQUEST = /INT-\d{4}-0001/
 const shot = screenshots('internship/')
 
+/** The folded line of a log week or progress report, by its exact title (e.g. "Week 2"). */
+const summary = (page, title) => page.locator('summary').filter({ has: page.getByText(title, { exact: true }) })
+
 async function openRequest(page) {
   await page.getByRole('link', { name: 'Internship requests' }).click()
   await page.getByRole('link', { name: REQUEST }).click()
   await expect(page.getByRole('heading', { name: 'Ali Khan', level: 1 })).toBeVisible()
 }
 
-test('an internship request goes from the student to a Faculty Supervisor', async ({ page }) => {
+test('an internship goes from the request to completion', async ({ page }) => {
   // ---------- 1. The student fills in the request, adds the company and submits it ----------
   await login(page, 'student@e2e.test')
   await page.getByRole('link', { name: 'Internship', exact: true }).click()
@@ -148,4 +151,91 @@ test('an internship request goes from the student to a Faculty Supervisor', asyn
   await page.getByRole('group', { name: 'Review Progress report 1 (week 2)' }).getByRole('button', { name: 'Accept' }).click()
   await expect(page.locator('summary', { hasText: 'Progress report 1' }).getByText('Accepted')).toBeVisible()
   await shot(page, 'supervisor-reviewed')
+
+  // ---------- 10. The student revises week 1, writes the rest, uploads the final documents and submits ----------
+  await login(page, 'student@e2e.test')
+  await page.getByRole('link', { name: 'Internship', exact: true }).click()
+  await page.getByRole('link', { name: 'View status' }).click()
+  const revise = page.getByRole('form', { name: 'Week 1' })
+  await revise.getByLabel(/Tasks performed/).fill('Induction; set up Git, Docker and the Python environment.')
+  await revise.getByRole('button', { name: 'Save changes' }).click()
+  await expect(summary(page, 'Week 1').getByText('Waiting for review')).toBeVisible()
+  for (let week = 2; week <= 8; week += 1) {
+    await summary(page, `Week ${week}`).click()
+    const form = page.getByRole('form', { name: `Week ${week}` })
+    await form.getByLabel(/Tasks performed/).fill(`Week ${week}: features, tests and code review.`)
+    await form.getByRole('button', { name: 'Submit' }).click()
+    await expect(summary(page, `Week ${week}`).getByText('Waiting for review')).toBeVisible()
+  }
+  for (const [number, week] of [[2, 4], [3, 8]]) {
+    await page.locator('summary', { hasText: `Progress report ${number} (week ${week})` }).click()
+    const form = page.getByRole('form', { name: `Progress report ${number} (week ${week})` })
+    await form.getByLabel(/Tasks assigned/).fill('Built and tested the reports module.')
+    await form.getByLabel(/Learning experience/).fill('Working with real users and deadlines.')
+    await form.getByLabel(/Limitations/).fill('None worth noting.')
+    await form.getByRole('button', { name: 'Submit' }).click()
+    await expect(page.locator('summary', { hasText: `Progress report ${number}` }).getByText('Waiting for review'))
+      .toBeVisible()
+  }
+  for (const [label, file] of [['Acceptance / confirmation letter', 'acceptance-letter.pdf'],
+    ['Final internship report', 'final-report.pdf'], ['Completion certificate', 'completion-certificate.pdf']]) {
+    const row = page.getByRole('listitem', { name: label })
+    await row.getByTestId(`Upload ${label}`).setInputFiles({ ...SCAN, name: file })
+    await expect(row.getByText(file)).toBeVisible()
+  }
+  await page.getByRole('button', { name: 'Submit final work' }).click()
+  await expect(page.getByText('Under Faculty Review', { exact: true }).first()).toBeVisible()
+  await shot(page, 'student-final-submitted')
+
+  // ---------- 11. The Faculty Supervisor accepts the work, enters Form C and the marks, and grades ----------
+  await login(page, 'supervisor@e2e.test')
+  await page.getByRole('link', { name: 'Internship requests' }).click()
+  await page.getByRole('link', { name: REQUEST }).click()
+  const waiting = page.getByRole('group', { name: /^Review / })
+  await expect(waiting).toHaveCount(10) // weeks 1 (revised) to 8 and progress reports 2 and 3
+  for (let left = 10; left > 0; left -= 1) {
+    await waiting.first().getByRole('button', { name: 'Accept' }).click()
+    await expect(waiting).toHaveCount(left - 1)
+  }
+  const evaluation = page.getByRole('form', { name: 'Evaluation' })
+  for (let i = 1; i <= 9; i += 1) await evaluation.getByLabel(new RegExp(`^${i}\\. `)).selectOption('4')
+  await evaluation.getByLabel(/^Forms D and E/).fill('18')
+  await evaluation.getByLabel(/^Final report/).fill('25')
+  await evaluation.getByLabel(/^Presentation/).fill('17')
+  await evaluation.getByTestId('Upload signed Form C').setInputFiles({ ...SCAN, name: 'form-c-signed.pdf' })
+  await expect(evaluation.getByText('form-c-signed.pdf')).toBeVisible()
+  await evaluation.getByRole('button', { name: 'Save evaluation' }).click()
+  await expect(evaluation.getByText('84.0 / 100')).toBeVisible()
+  await shot(page, 'supervisor-evaluation')
+  await act(page, 'Submit evaluation and grade')
+  await expect(page.getByRole('status')).toContainText('Under DIC Verification')
+
+  // ---------- 12. The DIC verifies; the Placement Office checks every document and completes ----------
+  await login(page, 'dic.cs@e2e.test')
+  await openRequest(page)
+  await expect(page.getByRole('region', { name: 'Evaluation' })).toContainText('A-')
+  await act(page, 'Verify and forward to Placement Office')
+  await expect(page.getByRole('status')).toContainText('Under Placement Verification')
+
+  await login(page, 'placement@e2e.test')
+  await openRequest(page)
+  const checks = page.getByRole('group', { name: /^Check / })
+  await expect(checks).toHaveCount(5)
+  for (let i = 0; i < 5; i += 1) {
+    await checks.nth(i).getByRole('button', { name: 'Verified' }).click()
+    await expect(page.locator('.chip-verified')).toHaveCount(i + 1)
+  }
+  await shot(page, 'placement-documents-verified')
+  await act(page, 'Mark internship completed')
+  await expect(page.getByRole('status')).toContainText('Completed')
+
+  // ---------- 13. The student sees the result ----------
+  await login(page, 'student@e2e.test')
+  await page.getByRole('link', { name: 'Internship', exact: true }).click()
+  await page.getByRole('link', { name: 'View status' }).click()
+  const result = page.getByRole('region', { name: 'Result' })
+  await expect(result.getByText('84.0 / 100')).toBeVisible()
+  await expect(result.getByText('A-', { exact: true })).toBeVisible()
+  await expect(result.getByRole('button', { name: 'Download completion summary' })).toBeVisible()
+  await shot(page, 'student-completed')
 })

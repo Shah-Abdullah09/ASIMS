@@ -10,12 +10,12 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
-from apps.documents.models import IssuedLetter, UploadedFile
+from apps.documents.models import IssuedLetter, ReviewedFile
 from apps.documents.paths import award_letter_path, declaration_scan_path, scholarship_document_path
 from apps.workflow.models import StatusChangeBase
 
 from .choices import (PROFESSION_TEMPLATE, AccommodationStatus, AccommodationType, ApplicationStatus,
-                      DeclarationTemplate, DocumentReview, FlagSection,
+                      DeclarationTemplate, FlagSection,
                       AssetIncomeSource, AssetTitle, Division, DocumentSlot, EducationLevel, Gender,
                       LandCategory, LifeStatus, MaritalStatus, ParentRole, Profession, Relationship,
                       RentPaidBy, RoomRange, TransportType)
@@ -353,28 +353,21 @@ class PreviousScholarship(models.Model):
     level = models.CharField('class / level granted at', max_length=60)
 
 
-class ApplicationDocument(UploadedFile):
+class ApplicationDocument(ReviewedFile):
     """A supporting document uploaded into one of the labelled checklist slots."""
     application = models.ForeignKey(Application, on_delete=models.CASCADE, related_name='documents')
     slot = models.CharField(max_length=30, choices=DocumentSlot.choices)
     file = models.FileField(upload_to=scholarship_document_path, max_length=255)
     uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
                                     related_name='uploaded_scholarship_documents')
-    # Placement verification; cleared when the student replaces the file
-    review_status = models.CharField(max_length=20, choices=DocumentReview.choices, blank=True)
-    review_note = models.CharField(max_length=500, blank=True)
     reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                     related_name='reviewed_scholarship_documents')
-    reviewed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['slot', 'uploaded_at']
 
     def __str__(self):
         return f'{self.get_slot_display()} - {self.original_name}'
-
-    def clear_review(self):
-        self.review_status, self.review_note, self.reviewed_by, self.reviewed_at = '', '', None, None
 
 
 class Declaration(models.Model):

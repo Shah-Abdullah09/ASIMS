@@ -7,7 +7,8 @@ from .choices import InternshipStatus as S
 from .choices import ReviewStatus
 
 # The role that has work to do when a request reaches each stage (the DIC only of the student's department)
-QUEUE_ROLE = {S.DIC_REVIEW: Role.DIC, S.PLACEMENT_APPROVAL: Role.PLACEMENT_OFFICER, S.APPROVED: Role.DIC}
+QUEUE_ROLE = {S.DIC_REVIEW: Role.DIC, S.PLACEMENT_APPROVAL: Role.PLACEMENT_OFFICER, S.APPROVED: Role.DIC,
+              S.DIC_VERIFICATION: Role.DIC, S.PLACEMENT_VERIFICATION: Role.PLACEMENT_OFFICER}
 
 # How each stage reads in the student's notification: "Your internship request INT-2026-0007 ..."
 STUDENT_PHRASE = {
@@ -17,10 +18,19 @@ STUDENT_PHRASE = {
     S.APPROVED: 'was approved: your recommendation letter is ready',
     S.SUPERVISOR_ASSIGNED: 'has a Faculty Supervisor',
     S.IN_PROGRESS: 'has started: your internship is in progress',
+    S.FACULTY_REVIEW: 'was submitted to your Faculty Supervisor for evaluation',
+    S.DIC_VERIFICATION: 'was evaluated and is with your DIC for verification',
+    S.PLACEMENT_VERIFICATION: 'is with the Placement Office for final verification',
+    S.DOCUMENTS_INCOMPLETE: 'needs some documents corrected',
+    S.COMPLETED: 'is completed: your grade and completion summary are ready',
     S.REJECTED: 'was not approved',
 }
-# Stages the student is also emailed about
-STUDENT_EMAIL = {S.RETURNED, S.REJECTED, S.APPROVED, S.SUPERVISOR_ASSIGNED}
+# Returns phrased by who returned the work (the stage alone would read "has started")
+ACTION_PHRASE = {'return_final': 'was returned to you by your Faculty Supervisor',
+                 'return_to_student': 'was returned to you by your DIC'}
+# Stages and actions the student is also emailed about
+STUDENT_EMAIL = {S.RETURNED, S.REJECTED, S.APPROVED, S.SUPERVISOR_ASSIGNED, S.DOCUMENTS_INCOMPLETE, S.COMPLETED,
+                 *ACTION_PHRASE}
 
 
 def student_link(internship):
@@ -30,12 +40,16 @@ def student_link(internship):
 def request_moved(internship, change, actor):
     student = internship.student
     label = change.get_to_status_display()
-    phrase = STUDENT_PHRASE.get(change.to_status, f'is now at {label}')
+    phrase = ACTION_PHRASE.get(change.action) or STUDENT_PHRASE.get(change.to_status, f'is now at {label}')
     body = change.remarks if change.action not in ('submit', 'resubmit') else ''
     notify([student], f'Your internship request {internship.reference} {phrase}', body, student_link(internship),
-           email=change.to_status in STUDENT_EMAIL)
-    if change.to_status == S.IN_PROGRESS:
+           email=bool({change.to_status, change.action} & STUDENT_EMAIL))
+    if change.action == 'start':
         internship_started(internship)
+    if change.to_status == S.FACULTY_REVIEW:
+        notify([internship.supervisor], f'{student.full_name} is waiting for your evaluation',
+               f'{internship.reference}: {"returned by the DIC. " if change.action == "return_to_supervisor" else ""}'
+               f'{change.remarks}'.strip(), f'/internships/review/{internship.pk}')
     role = QUEUE_ROLE.get(change.to_status)
     if role is None:
         return

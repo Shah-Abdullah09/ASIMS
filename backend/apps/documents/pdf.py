@@ -16,6 +16,7 @@ LOGO = Path(__file__).parent / 'assets' / 'au-logo.png'
 BLUE = HexColor('#1A6FA0')
 TEXT = HexColor('#1A1A1A')
 GREY = HexColor('#555555')
+BOTTOM = 25 * mm  # text stops above the footer
 UNIVERSITY = 'Air University Multan'
 # Contact line under the office name (from the official internship forms)
 OFFICE_CONTACT = {'Placement Office': 'Bahawalpur Road, Multan · 061-4508500 Ext. 535 · placement@aumc.edu.pk'}
@@ -31,10 +32,17 @@ class Letter:
         self.page_w, page_h = A4
         self.left, self.right = 25 * mm, self.page_w - 25 * mm
         self.width = self.right - self.left
-        self.y = page_h - 20 * mm
+        self.top = self.y = page_h - 20 * mm
 
     def space(self, amount):
         self.y -= amount
+
+    def room(self, height):
+        """Start a new page when `height` no longer fits above the bottom margin."""
+        if self.y - height < BOTTOM:
+            self.pdf.showPage()
+            self.pdf.setFillColor(TEXT)
+            self.y = self.top
 
     def letterhead(self, reference, issued_on):
         """Logo, university and office, a blue rule, then the reference and date."""
@@ -69,21 +77,26 @@ class Letter:
             self.pdf.drawCentredString(self.page_w / 2, self.y - 6 * mm, subtitle)
 
     def details(self, rows):
-        """Label: value lines, e.g. the student's name and registration ID."""
+        """Label: value lines, e.g. the student's name and registration ID; long values wrap."""
         for label, value in rows:
+            lines = simpleSplit(value, 'Helvetica', 11, self.width - 45 * mm) or ['']
+            self.room(6.5 * mm * len(lines))
             self.pdf.setFont('Helvetica-Bold', 11)
             self.pdf.drawString(self.left, self.y, f'{label}:')
             self.pdf.setFont('Helvetica', 11)
-            self.pdf.drawString(self.left + 45 * mm, self.y, value)
-            self.y -= 6.5 * mm
+            for line in lines:
+                self.pdf.drawString(self.left + 45 * mm, self.y, line)
+                self.y -= 6.5 * mm
 
     def paragraph(self, text, indent=0, font='Helvetica', size=11, leading=15):
         for line in simpleSplit(text, font, size, self.width - indent):
+            self.room(leading)
             self.pdf.setFont(font, size)
             self.pdf.drawString(self.left + indent, self.y, line)
             self.y -= leading
 
     def heading(self, text):
+        self.room(12 * mm)
         self.pdf.setFont('Helvetica-Bold', 11)
         self.pdf.drawString(self.left, self.y, text)
 
@@ -102,6 +115,15 @@ class Letter:
         pdf.drawString(x, self.y - 5 * mm, self.office)
         pdf.drawString(x, self.y - 10 * mm, UNIVERSITY)
         pdf.drawString(self.left, self.y - 5 * mm, 'Office stamp:')
+
+    def signature_lines(self, labels):
+        """A labelled line for each person who signs a form by hand."""
+        for label in labels:
+            self.room(14 * mm)
+            self.y -= 10 * mm
+            self.pdf.setFont('Helvetica', 10)
+            self.pdf.drawString(self.left, self.y, label)
+            self.pdf.line(self.left + 60 * mm, self.y, self.right - 20 * mm, self.y)
 
     def finish(self, note):
         """The footer (generation time and `note`) and the finished PDF as bytes."""

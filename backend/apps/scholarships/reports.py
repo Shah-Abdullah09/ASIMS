@@ -1,9 +1,5 @@
 """Scholarship reports: a summary for management and a CSV export of the applications. Drafts are left out."""
-import csv
-import io
-
 from django.db.models import Avg, Count, Q, Sum
-from django.http import HttpResponse
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
@@ -12,6 +8,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.models import Role
 from apps.accounts.permissions import has_role
+from apps.documents.views import csv_response
 
 from .choices import ApplicationStatus as S
 from .models import Application, FeeAdjustment, ScholarshipCycle
@@ -76,12 +73,6 @@ COLUMNS = ['Application', 'Applicant', 'Registration ID', 'Email', 'Department',
            'Scholarship %', 'Semester fee (Rs)', 'Scholarship amount (Rs)', 'Fee payable (Rs)', 'Voucher']
 
 
-def _safe(value):
-    """Spreadsheet programs run cells starting with = + - @ as formulas; prefix them so they stay text."""
-    text = '' if value is None else str(value)
-    return f"'{text}" if text[:1] in ('=', '+', '-', '@') else text
-
-
 class ScholarshipExportView(APIView):
     """The submitted applications as a CSV file (opens in Excel), for one cycle (?cycle=) or all."""
 
@@ -92,20 +83,15 @@ class ScholarshipExportView(APIView):
         cycle_id = cycle_param(request)
         apps = (submitted(cycle_id).select_related('cycle', 'student__department', 'fee_adjustment')
                 .order_by('cycle__opens_on', 'pk'))
-        buffer = io.StringIO()
-        writer = csv.writer(buffer)
-        writer.writerow(COLUMNS)
+        rows = []
         for app in apps:
             adj = getattr(app, 'fee_adjustment', None)
-            writer.writerow([_safe(v) for v in (
+            rows.append([
                 app.pk, app.applicant_name, app.registration_id, app.email or app.student.email,
                 app.student.department.name if app.student.department else '', app.cycle.name,
                 app.get_status_display(), timezone.localtime(app.submitted_at).date() if app.submitted_at else '',
                 app.scholarship_percentage if app.status in APPROVED else '',
                 adj.semester_fee if adj else '', adj.scholarship_amount if adj else '', adj.fee_payable if adj else '',
-                adj.voucher_number if adj else '')])
+                adj.voucher_number if adj else ''])
         name = f"asims-scholarships-{apps.first().cycle.name if cycle_id and apps.exists() else 'all'}.csv"
-        response = HttpResponse('﻿' + buffer.getvalue(), content_type='text/csv; charset=utf-8')
-        response['Content-Disposition'] = f'attachment; filename="{name}"'
-        response['Cache-Control'] = 'private, no-store'
-        return response
+        return csv_response(name, COLUMNS, rows)

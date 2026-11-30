@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import views
+from . import reports, views
 
 router = DefaultRouter()
 router.register('internships/requests', views.StudentInternshipViewSet, basename='internship-requests')
@@ -15,5 +15,7 @@ urlpatterns = [
     path('internships/documents/<int:doc_id>/', views.DocumentDownloadView.as_view(), name='internship-document'),
     path('internships/summary/<int:internship_id>/', views.SummaryDownloadView.as_view(), name='internship-summary'),
     path('internships/forms/<int:internship_id>/<str:form>/', views.FormDownloadView.as_view(), name='internship-form'),
+    path('reports/internships/', reports.InternshipSummaryView.as_view(), name='internship-summary-report'),
+    path('reports/internships.csv', reports.InternshipExportView.as_view(), name='internship-export'),
     path('', include(router.urls)),
 ]

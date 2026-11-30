@@ -388,3 +388,18 @@ test('a completed internship shows the student the grade, the summary and the fo
   expect(screen.getByRole('button', { name: 'Form E, activity log' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Submit final work/ })).not.toBeInTheDocument()
 })
+
+test('Placement reads the internship report and downloads the CSV', async () => {
+  const report = { year: null, years: [2026], submitted: 3, in_progress: 1, completed: 1, rejected: 1, average_total: '84.0',
+    by_stage: [{ stage: 'completed', label: 'Completed', count: 1 }],
+    by_department: [{ department: 'Computer Science', submitted: 3, completed: 1, rejected: 1 }],
+    by_company: [{ company: 'Systems Ltd', count: 2 }], grades: [{ grade: 'A-', count: 1 }] }
+  mockApi([['GET', '/reports/internships/', () => report]], PLACEMENT)
+  renderAt('/dashboard')
+  await userEvent.click(await screen.findByRole('link', { name: 'Internship reports' }, { timeout: 4000 }))
+  expect(await screen.findByText('84.0 / 100')).toBeInTheDocument()
+  expect(within(screen.getByRole('region', { name: 'Companies (top 10)' })).getByText('Systems Ltd')).toBeInTheDocument()
+  expect(within(screen.getByRole('region', { name: 'Grades of completed internships' })).getByText('A-')).toBeInTheDocument()
+  await userEvent.selectOptions(screen.getByLabelText('Year'), '2026')
+  expect(calls.some((c) => c.url.endsWith('/reports/internships/?year=2026'))).toBe(true)
+})

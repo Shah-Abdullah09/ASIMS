@@ -848,3 +848,33 @@ def test_long_text_continues_on_a_new_page(api, people, started):
     response = api.get(f'/api/v1/internships/forms/{started}/form-e/')
     assert len(PdfReader(BytesIO(response.content)).pages) > 1
     assert 'Faculty supervisor signature' in all_pages(response)
+
+
+# ---------- reports ----------
+
+def test_internship_report_counts_stages_departments_companies_and_grades(api, people, at_placement):
+    for doc in documents(api, at_placement).values():
+        review(api, at_placement, doc)
+    api.post(f'{REVIEW}{at_placement}/actions/', {'action': 'complete'}, format='json')
+    Internship.objects.create(student=people['other_student'])  # a draft: not counted
+
+    report = api.get('/api/v1/reports/internships/').json()
+    assert (report['submitted'], report['completed'], report['in_progress'], report['rejected']) == (1, 1, 0, 0)
+    assert report['average_total'] == '84.0' and report['grades'] == [{'grade': 'A-', 'count': 1}]
+    assert report['by_company'] == [{'company': 'Systems Ltd', 'count': 1}]
+    assert report['by_department'] == [{'department': 'Computer Science', 'submitted': 1, 'completed': 1,
+                                        'rejected': 0}]
+    assert report['years'] == [2026]
+    assert api.get('/api/v1/reports/internships/', {'year': 2025}).json()['submitted'] == 0
+
+    csv_text = api.get('/api/v1/reports/internships.csv').content.decode('utf-8-sig')
+    header, row = csv_text.splitlines()[:2]
+    assert header.startswith('Internship ID,Student,Registration ID')
+    assert 'Systems Ltd' in row and row.endswith('84.0,A-')
+
+
+@pytest.mark.parametrize('who', ['dic', 'student', 'faculty'])
+def test_only_placement_sees_the_internship_reports(api, people, assigned, who):
+    auth_as(api, people[who])
+    assert api.get('/api/v1/reports/internships/').status_code == 403
+    assert api.get('/api/v1/reports/internships.csv').status_code == 403

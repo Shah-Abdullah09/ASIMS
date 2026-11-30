@@ -803,3 +803,48 @@ def test_completed_internship_shows_the_grade_and_the_summary(api, people, at_pl
     auth_as(api, people['student'])
     assert api.post(REQUESTS, {}, format='json').status_code == 201  # a new internship after completing one
 
+
+
+# ---------- printed Forms D and E ----------
+
+def all_pages(response):
+    return '\n'.join(page.extract_text() for page in PdfReader(BytesIO(response.content)).pages)
+
+
+def test_forms_d_and_e_are_filled_in_with_the_students_work(api, people, started):
+    assert api.get(f'{REQUESTS}{started}/').json()['forms'] == []
+    write_all(api, started)
+    forms = api.get(f'{REQUESTS}{started}/').json()['forms']
+    assert [f['title'] for f in forms] == ['Form D, progress report 1', 'Form D, progress report 2',
+                                           'Form D, progress report 3', 'Form E, activity log']
+
+    form_d = all_pages(api.get(forms[1]['url']))  # report 2: weeks 3-4 of an internship from 1 December 2026
+    for expected in ['FORM D - STUDENT INTERNSHIP - PROGRESS FORM', '15 December 2026 to 28 December 2026',
+                     'Number 2 (4th week)', 'Built the login API.', 'Django REST framework.', 'Slow test machine.',
+                     'Mr Bilal Ahmed, Engineering Manager', 'Student intern signature']:
+        assert expected in form_d, expected
+
+    form_e = all_pages(api.get(forms[3]['url']))
+    for expected in ['FORM E - STUDENT INTERNSHIP - ACTIVITY LOG', 'Week 1', 'Week 8 tasks.', 'Completion date',
+                     'Site supervisor signature', 'Faculty supervisor signature']:
+        assert expected in form_e, expected
+
+
+def test_forms_are_private_and_only_for_written_work(api, people, started):
+    api.post(f'{REQUESTS}{started}/progress-reports/', REPORT, format='json')
+    base = f'/api/v1/internships/forms/{started}'
+    assert api.get(f'{base}/form-d-2/').status_code == 404  # not written yet
+    assert api.get(f'{base}/form-e/').status_code == 404
+    auth_as(api, people['other_student'])
+    assert api.get(f'{base}/form-d-1/').status_code == 404
+    auth_as(api, people['faculty'])
+    assert api.get(f'{base}/form-d-1/').status_code == 200
+
+
+def test_long_text_continues_on_a_new_page(api, people, started):
+    for week in range(1, 9):
+        api.post(f'{REQUESTS}{started}/activity-log/', {'week': week, 'tasks': 'Worked on the API. ' * 60},
+                 format='json')
+    response = api.get(f'/api/v1/internships/forms/{started}/form-e/')
+    assert len(PdfReader(BytesIO(response.content)).pages) > 1
+    assert 'Faculty supervisor signature' in all_pages(response)

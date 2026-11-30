@@ -144,6 +144,7 @@ class InternshipSerializer(serializers.ModelSerializer):
     schedule = serializers.SerializerMethodField()
     evaluation = serializers.SerializerMethodField()
     summary_url = serializers.SerializerMethodField()
+    forms = serializers.SerializerMethodField()
     status_history = InternshipStatusChangeSerializer(many=True, read_only=True)
 
     class Meta:
@@ -152,7 +153,7 @@ class InternshipSerializer(serializers.ModelSerializer):
                   'company_detail', 'start_date', 'duration_weeks', 'end_date', 'mode', 'supervisor_name',
                   'supervisor_email', 'site_supervisor_name', 'site_supervisor_designation', 'site_supervisor_email',
                   'site_supervisor_phone', 'letter', 'documents', 'activity_log', 'progress_reports', 'progress_weeks',
-                  'schedule', 'evaluation', 'summary_url', 'submitted_at', 'status_history']
+                  'schedule', 'evaluation', 'summary_url', 'forms', 'submitted_at', 'status_history']
         read_only_fields = ['status', 'submitted_at', 'site_supervisor_name', 'site_supervisor_designation',
                             'site_supervisor_email', 'site_supervisor_phone']
 
@@ -164,6 +165,15 @@ class InternshipSerializer(serializers.ModelSerializer):
         if evaluation is None or not (self.staff_view or obj.status == InternshipStatus.COMPLETED):
             return None
         return EvaluationSerializer(evaluation).data
+
+    def get_forms(self, obj) -> list[dict]:
+        """Forms D and E filled in with what the student has written, to print and sign."""
+        base = f'/api/v1/internships/forms/{obj.pk}'
+        forms = [{'title': f'Form D, progress report {r.number}', 'url': f'{base}/form-d-{r.number}/'}
+                 for r in obj.progress_reports.all()]
+        if obj.activity_log.all():
+            forms.append({'title': 'Form E, activity log', 'url': f'{base}/form-e/'})
+        return forms
 
     def get_summary_url(self, obj) -> str | None:
         """The completion summary PDF, once the internship is completed."""

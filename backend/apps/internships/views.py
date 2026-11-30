@@ -26,6 +26,7 @@ from apps.workflow.views import run_action, workflow_error
 from .access import STAFF_ROLES, can_open, visible_internships
 from .alerts import signed_letter_ready
 from .choices import DocumentKind, InternshipStatus, ReviewStatus
+from .forms import render_form_d, render_form_e
 from .letters import issue_recommendation_letter, render_completion_summary
 from .models import Company, FinalDeadline, Internship, InternshipDocument, RecommendationLetter
 from .progress import review_entry, save_entry, store_document
@@ -310,6 +311,34 @@ class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         return Response(self.get_serializer(self.get_object()).data)
 
 
+def pdf_response(content, filename):
+    response = HttpResponse(content, content_type='application/pdf')
+    response['Content-Disposition'] = f'inline; filename="{filename}"'
+    response['Cache-Control'] = 'private, no-store'
+    return response
+
+
+class FormDownloadView(APIView):
+    """Form D (one progress report) or Form E (the activity log), filled in, for the student or staff who can open
+    the internship: form-d-1, form-d-2, form-d-3 or form-e."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={(200, 'application/pdf'): OpenApiTypes.BINARY})
+    def get(self, request, internship_id, form):
+        internship = get_object_or_404(
+            Internship.objects.select_related('student__department', 'company', 'supervisor'), pk=internship_id)
+        if not can_open(request.user, internship):
+            raise NotFound()
+        if form == 'form-e' and internship.activity_log.exists():
+            return pdf_response(render_form_e(internship), f'form-e-{internship.pk}.pdf')
+        if form.startswith('form-d-'):
+            report = get_object_or_404(internship.progress_reports.select_related('reviewed_by'),
+                                       number=form.removeprefix('form-d-'))
+            return pdf_response(render_form_d(internship, report), f'form-d-{report.number}-{internship.pk}.pdf')
+        raise NotFound('This form has nothing written in it yet.')
+
+
 class SummaryDownloadView(APIView):
     """The completion summary of a completed internship, for its student or staff who can open it."""
 
@@ -322,10 +351,7 @@ class SummaryDownloadView(APIView):
             pk=internship_id, status=InternshipStatus.COMPLETED)
         if not can_open(request.user, internship):
             raise NotFound()
-        response = HttpResponse(render_completion_summary(internship), content_type='application/pdf')
-        response['Content-Disposition'] = f'inline; filename="internship-summary-{internship.pk}.pdf"'
-        response['Cache-Control'] = 'private, no-store'
-        return response
+        return pdf_response(render_completion_summary(internship), f'internship-summary-{internship.pk}.pdf')
 
 
 class LetterDownloadView(APIView):

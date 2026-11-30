@@ -16,7 +16,7 @@ from apps.accounts.models import PLACEMENT_ROLES, Role, User
 from apps.accounts.permissions import has_role
 from apps.audit.log import record
 from apps.audit.models import AuditAction
-from apps.documents.serializers import SignedLetterSerializer
+from apps.documents.serializers import SignedLetterSerializer, UploadSerializer
 from apps.documents.views import letter_response, private_file
 from apps.workflow.engine import WorkflowError
 from apps.workflow.serializers import ActionSerializer
@@ -24,12 +24,12 @@ from apps.workflow.views import run_action, workflow_error
 
 from .access import STAFF_ROLES, can_open, visible_internships
 from .alerts import signed_letter_ready
-from .choices import InternshipStatus, ReviewStatus
+from .choices import DocumentKind, InternshipStatus, ReviewStatus
 from .letters import issue_recommendation_letter
 from .models import Company, FinalDeadline, Internship, InternshipDocument, RecommendationLetter
-from .progress import review_entry, save_entry
+from .progress import review_entry, save_entry, store_document
 from .serializers import (ActivityLogEntrySerializer, AssignSupervisorSerializer, CompanySerializer,
-                          DocumentUploadSerializer, FinalDeadlineSerializer, InternshipSerializer,
+                          DocumentUploadSerializer, EvaluationSerializer, FinalDeadlineSerializer, InternshipSerializer,
                           ProgressReportSerializer, ReviewSerializer, SiteSupervisorSerializer,
                           StaffInternshipListSerializer, StaffInternshipSerializer, SubmitSerializer,
                           SupervisorSerializer)
@@ -53,7 +53,7 @@ class StudentInternshipViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, m
 
     def get_queryset(self):
         return (Internship.objects.filter(student=self.request.user)
-                .select_related('program', 'company', 'supervisor', 'letter')
+                .select_related('program', 'company', 'supervisor', 'letter', 'evaluation')
                 .prefetch_related(*DETAIL_PREFETCH))
 
     def perform_create(self, serializer):
@@ -87,6 +87,17 @@ class StudentInternshipViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, m
             return error
         return Response(self.get_serializer(self.get_object()).data)
 
+    @action(detail=True, methods=['post'], url_path='submit-final')
+    def submit_final(self, request, pk=None):
+        """Send the final work (log, progress reports, final report, completion certificate) to the Faculty
+        Supervisor for evaluation."""
+        serializer = SubmitSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if error := run_action(RUNNER, self.get_object().pk, 'submit_final', request.user, request,
+                               remarks=serializer.validated_data['remarks']):
+            return error
+        return Response(self.get_serializer(self.get_object()).data)
+
     def _working(self):
         """The request, while the student can add documents and the site supervisor."""
         internship = self.get_object()
@@ -111,15 +122,7 @@ class StudentInternshipViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, m
         internship = self._working()
         serializer = DocumentUploadSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        kind = serializer.validated_data['kind']
-        doc = internship.documents.filter(kind=kind).first() or InternshipDocument(internship=internship, kind=kind)
-        old = doc.take(serializer.validated_data['file'], serializer.scan_type, request.user)
-        with transaction.atomic():
-            doc.save()
-            record(AuditAction.DOCUMENT_UPLOADED, request=request, target=doc, internship=internship.pk, kind=kind,
-                   name=doc.original_name, replaced=bool(old))
-            if old:
-                transaction.on_commit(lambda: old[0].delete(old[1]))
+        store_document(internship, serializer.validated_data['kind'], serializer, request)
         return Response(self.get_serializer(self.get_object()).data)
 
     @action(detail=True, methods=['post'], url_path=r'(?P<kind>activity-log|progress-reports)')
@@ -150,7 +153,7 @@ class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
 
     def get_queryset(self):
         qs = visible_internships(self.request.user).select_related('student__department', 'company', 'program',
-                                                                   'supervisor', 'letter')
+                                                                   'supervisor', 'letter', 'evaluation')
         if self.action != 'list':
             return qs.prefetch_related(*DETAIL_PREFETCH)
         params = self.request.query_params
@@ -242,6 +245,40 @@ class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         serializer = ReviewSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         review_entry(entry, serializer.validated_data['status'], serializer.validated_data['remarks'], request)
+        return Response(self.get_serializer(self.get_object()).data)
+
+
+    # ---------- the Faculty Supervisor's evaluation ----------
+
+    def _evaluating(self):
+        """The internship, while its own Faculty Supervisor evaluates the final work."""
+        internship = self.get_object()
+        if internship.supervisor_id != self.request.user.pk:
+            raise PermissionDenied('Only the Faculty Supervisor of this internship evaluates it.')
+        if internship.status != InternshipStatus.FACULTY_REVIEW:
+            raise ValidationError({'detail': 'The evaluation is entered once the student has submitted the final '
+                                             'work.'})
+        return internship
+
+    @action(detail=True, methods=['post'])
+    def evaluation(self, request, pk=None):
+        """Save the Form C ratings and the marks (any of them; submitted with 'submit_evaluation')."""
+        internship = self._evaluating()
+        existing = getattr(internship, 'evaluation', None)
+        serializer = EvaluationSerializer(existing, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        evaluation = serializer.save(internship=internship, evaluated_by=request.user)
+        record(AuditAction.EVALUATION_SAVED, request=request, target=evaluation, internship=internship.pk,
+               total=str(evaluation.total), grade=evaluation.grade)
+        return Response(self.get_serializer(self.get_object()).data)
+
+    @action(detail=True, methods=['post'], url_path='form-c', parser_classes=[MultiPartParser, FormParser])
+    def form_c(self, request, pk=None):
+        """Upload the signed Form C the site supervisor sent (a new file replaces the old one)."""
+        internship = self._evaluating()
+        serializer = UploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        store_document(internship, DocumentKind.FORM_C, serializer, request)
         return Response(self.get_serializer(self.get_object()).data)
 
 

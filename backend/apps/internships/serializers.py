@@ -4,10 +4,10 @@ from apps.accounts.models import Role, User
 from apps.documents.serializers import UploadSerializer, letter_info
 from apps.workflow.serializers import StatusChangeSerializer
 
-from .choices import DocumentKind, InternshipStatus, ReviewStatus
+from .choices import CLOSED, FORM_C_CRITERIA, MARKS, STUDENT_DOCUMENTS, InternshipStatus, ReviewStatus
 from .deadlines import schedule
-from .models import (ActivityLogEntry, Company, FinalDeadline, Internship, InternshipDocument, InternshipStatusChange,
-                     ProgressReport)
+from .models import (ActivityLogEntry, Company, FinalDeadline, Internship, InternshipDocument, InternshipEvaluation,
+                     InternshipStatusChange, ProgressReport)
 from .workflow import available_actions
 
 
@@ -40,7 +40,35 @@ class InternshipDocumentSerializer(serializers.ModelSerializer):
 
 
 class DocumentUploadSerializer(UploadSerializer):
-    kind = serializers.ChoiceField(choices=DocumentKind.choices)
+    kind = serializers.ChoiceField(choices=[(kind.value, kind.label) for kind in STUDENT_DOCUMENTS])
+
+
+class EvaluationSerializer(serializers.ModelSerializer):
+    """The Faculty Supervisor's evaluation; the server works out the Form C marks, the total and the grade."""
+    evaluated_by = serializers.CharField(source='evaluated_by.full_name', read_only=True)
+    form_c_total = serializers.IntegerField(read_only=True)
+    form_c_marks = serializers.DecimalField(max_digits=4, decimal_places=1, read_only=True, allow_null=True)
+    total = serializers.DecimalField(max_digits=4, decimal_places=1, read_only=True, allow_null=True)
+    grade = serializers.CharField(read_only=True, allow_null=True)
+    complete = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = InternshipEvaluation
+        fields = ['form_c_ratings', 'log_marks', 'final_report_marks', 'viva_marks', 'remarks', 'evaluated_by',
+                  'updated_at', 'form_c_total', 'form_c_marks', 'total', 'grade', 'complete']
+        read_only_fields = ['updated_at']
+
+    def validate_form_c_ratings(self, ratings):
+        if ratings and (len(ratings) != len(FORM_C_CRITERIA)
+                        or any(isinstance(r, bool) or not isinstance(r, int) or not 1 <= r <= 5 for r in ratings)):
+            raise serializers.ValidationError(f'Give all {len(FORM_C_CRITERIA)} ratings, each from 1 to 5.')
+        return ratings
+
+    def validate(self, attrs):
+        for field, most in MARKS.items():
+            if attrs.get(field) is not None and not 0 <= attrs[field] <= most:
+                raise serializers.ValidationError({field: f'Enter marks from 0 to {most}.'})
+        return attrs
 
 
 class SiteSupervisorSerializer(serializers.ModelSerializer):
@@ -113,6 +141,7 @@ class InternshipSerializer(serializers.ModelSerializer):
     progress_reports = ProgressReportSerializer(many=True, read_only=True)
     progress_weeks = serializers.ListField(child=serializers.IntegerField(), read_only=True)
     schedule = serializers.SerializerMethodField()
+    evaluation = serializers.SerializerMethodField()
     status_history = InternshipStatusChangeSerializer(many=True, read_only=True)
 
     class Meta:
@@ -121,11 +150,18 @@ class InternshipSerializer(serializers.ModelSerializer):
                   'company_detail', 'start_date', 'duration_weeks', 'end_date', 'mode', 'supervisor_name',
                   'supervisor_email', 'site_supervisor_name', 'site_supervisor_designation', 'site_supervisor_email',
                   'site_supervisor_phone', 'letter', 'documents', 'activity_log', 'progress_reports', 'progress_weeks',
-                  'schedule', 'submitted_at', 'status_history']
+                  'schedule', 'evaluation', 'submitted_at', 'status_history']
         read_only_fields = ['status', 'submitted_at', 'site_supervisor_name', 'site_supervisor_designation',
                             'site_supervisor_email', 'site_supervisor_phone']
 
     staff_view = False
+
+    def get_evaluation(self, obj) -> dict | None:
+        """Staff see the evaluation as it is entered; the student sees the grade once the internship is completed."""
+        evaluation = getattr(obj, 'evaluation', None)
+        if evaluation is None or not (self.staff_view or obj.status == InternshipStatus.COMPLETED):
+            return None
+        return EvaluationSerializer(evaluation).data
 
     def get_schedule(self, obj) -> list[dict]:
         """Due dates of the log, the progress reports and the final documents, once the internship has started."""
@@ -144,7 +180,7 @@ class InternshipSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         student = self.context['request'].user
-        if self.instance is None and student.internships.exclude(status=InternshipStatus.REJECTED).exists():
+        if self.instance is None and student.internships.exclude(status__in=CLOSED).exists():
             raise serializers.ValidationError('You already have an internship request. Only one can be open at a '
                                               'time.')
         return attrs

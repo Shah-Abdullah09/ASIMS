@@ -3,6 +3,7 @@
 Fields are optional at the database level so a student can save a draft; they are required when the request is
 submitted (see workflow.check_complete)."""
 from datetime import timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
@@ -16,7 +17,8 @@ from apps.documents.models import IssuedLetter, UploadedFile
 from apps.documents.paths import internship_document_path, recommendation_letter_path
 from apps.workflow.models import StatusChangeBase
 
-from .choices import DocumentKind, Duration, InternshipMode, InternshipStatus, ReviewStatus
+from .choices import (CLOSED, FORM_C_CRITERIA, FORM_C_MARKS, GRADE_SCALE, MARKS, DocumentKind, Duration,
+                      InternshipMode, InternshipStatus, ReviewStatus)
 
 
 class Company(models.Model):
@@ -81,7 +83,7 @@ class Internship(models.Model):
     class Meta:
         ordering = ['-created_at']
         # A student may have several internships over the degree, but only one open at a time
-        constraints = [models.UniqueConstraint(fields=['student'], condition=~Q(status=InternshipStatus.REJECTED),
+        constraints = [models.UniqueConstraint(fields=['student'], condition=~Q(status__in=CLOSED),
                                                name='one_open_internship_per_student')]
 
     def __str__(self):
@@ -178,6 +180,53 @@ class ProgressReport(SupervisedEntry):
     @property
     def title(self):
         return f'progress report {self.number}'
+
+
+class InternshipEvaluation(models.Model):
+    """The Faculty Supervisor's evaluation: the site supervisor's Form C ratings and the marks, which give the total
+    out of 100 and the letter grade."""
+    internship = models.OneToOneField(Internship, on_delete=models.CASCADE, related_name='evaluation')
+    form_c_ratings = models.JSONField(default=list, help_text='Nine ratings, 1 to 5, in the order of Form C')
+    log_marks = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True,
+                                    help_text='Forms D and E, out of 20')
+    final_report_marks = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True,
+                                             help_text='Out of 30')
+    viva_marks = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True,
+                                     help_text='Presentation or viva, out of 20')
+    remarks = models.TextField(blank=True)
+    evaluated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f'{self.internship.reference}: {self.total} ({self.grade})'
+
+    @property
+    def complete(self):
+        return len(self.form_c_ratings) == len(FORM_C_CRITERIA) and all(
+            getattr(self, field) is not None for field in MARKS)
+
+    @property
+    def form_c_total(self):
+        return sum(self.form_c_ratings)
+
+    @property
+    def form_c_marks(self):
+        """Form C out of 30: (ratings total / 45) x 30, to one decimal."""
+        if len(self.form_c_ratings) != len(FORM_C_CRITERIA):
+            return None
+        return Decimal(self.form_c_total * FORM_C_MARKS) / (5 * len(FORM_C_CRITERIA))
+
+    @property
+    def total(self):
+        if not self.complete:
+            return None
+        total = self.form_c_marks + sum(getattr(self, field) for field in MARKS)
+        return total.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)
+
+    @property
+    def grade(self):
+        total = self.total
+        return None if total is None else next(letter for lowest, letter in GRADE_SCALE if total >= lowest)
 
 
 class InternshipStatusChange(StatusChangeBase):

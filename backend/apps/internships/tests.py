@@ -625,3 +625,108 @@ def test_reminders_go_out_once_a_week(api, people, started, django_capture_on_co
     assert titles(people['faculty'])[-1] == 'Reminder: 1 item(s) of Student waiting for your review'
     assert any(m.subject.startswith('ASIMS: Reminder') and m.to == [people['student'].email] for m in mail.outbox)
     assert run() == 'Reminded 0 student(s) and 0 supervisor(s).'  # not again within the week
+
+
+# ---------- final work, evaluation and DIC verification ----------
+
+def write_all(api, internship_id, weeks=8):
+    """The student writes every log week and the three progress reports."""
+    for week in range(1, weeks + 1):
+        api.post(f'{REQUESTS}{internship_id}/activity-log/', {'week': week, 'tasks': f'Week {week} tasks.'},
+                 format='json')
+    for number in (1, 2, 3):
+        api.post(f'{REQUESTS}{internship_id}/progress-reports/', {**REPORT, 'number': number}, format='json')
+
+
+def accept_all(api, internship_id):
+    """The Faculty Supervisor accepts every entry (api is logged in as the supervisor)."""
+    detail = api.get(f'{REVIEW}{internship_id}/').json()
+    for kind, key in (('activity-log', 'activity_log'), ('progress-reports', 'progress_reports')):
+        for entry in detail[key]:
+            api.post(f'{REVIEW}{internship_id}/{kind}/{entry["id"]}/review/', {'status': 'accepted'}, format='json')
+
+
+EVALUATION = {'form_c_ratings': [4] * 9, 'log_marks': '18', 'final_report_marks': '25', 'viva_marks': '17'}
+
+
+@pytest.fixture
+def submitted_final(api, people, started):
+    """The student has written everything, uploaded the final documents and submitted the final work."""
+    write_all(api, started)
+    for kind in ('final_report', 'completion_certificate'):
+        api.post(f'{REQUESTS}{started}/documents/', {'kind': kind, 'file': upload(f'{kind}.pdf')})
+    response = api.post(f'{REQUESTS}{started}/submit-final/', format='json')
+    assert response.json()['status'] == 'faculty_review'
+    return started
+
+
+def test_final_work_needs_the_final_documents_and_every_entry(api, people, started):
+    with pytest.raises(ValidationError) as exc:
+        RUNNER.perform(started, 'submit_final', people['student'])
+    problems = ' '.join(exc.value.detail['action'])
+    assert 'final internship report' in problems and 'week(s) 1, 2, 3' in problems and 'progress reports' in problems
+
+
+def test_supervisor_evaluates_and_the_grade_is_worked_out(api, people, submitted_final):
+    auth_as(api, people['faculty'])
+    url = f'{REVIEW}{submitted_final}/evaluation/'
+    assert api.post(url, {'form_c_ratings': [4] * 8}, format='json').status_code == 400
+    assert api.post(url, {'form_c_ratings': [6] * 9}, format='json').status_code == 400
+    assert api.post(url, {'viva_marks': '21'}, format='json').status_code == 400
+    evaluation = api.post(url, EVALUATION, format='json').json()['evaluation']
+    assert (evaluation['form_c_total'], evaluation['form_c_marks']) == (36, '24.0')  # 36 / 45 x 30
+    assert (evaluation['total'], evaluation['grade'], evaluation['complete']) == ('84.0', 'A-', True)
+
+    auth_as(api, people['student'])
+    assert api.get(f'{REQUESTS}{submitted_final}/').json()['evaluation'] is None  # only once completed
+    auth_as(api, people['dic'])
+    assert api.post(url, EVALUATION, format='json').status_code == 403
+
+
+def test_evaluation_is_submitted_only_on_accepted_work_with_form_c(api, people, submitted_final,
+                                                                  django_capture_on_commit_callbacks):
+    auth_as(api, people['faculty'])
+    api.post(f'{REVIEW}{submitted_final}/evaluation/', EVALUATION, format='json')
+    early = api.post(f'{REVIEW}{submitted_final}/actions/', {'action': 'submit_evaluation'}, format='json')
+    assert early.status_code == 400
+    assert any('Form C' in p for p in early.json()['action']) and any('Accept' in p for p in early.json()['action'])
+
+    accept_all(api, submitted_final)
+    api.post(f'{REVIEW}{submitted_final}/form-c/', {'file': upload('form-c.pdf')})
+    with django_capture_on_commit_callbacks(execute=True):
+        done = api.post(f'{REVIEW}{submitted_final}/actions/', {'action': 'submit_evaluation'}, format='json')
+    assert done.json()['status'] == 'dic_verification'
+    assert 'form_c' in [d['kind'] for d in done.json()['documents']]
+    reference = Internship.objects.get(pk=submitted_final).reference
+    assert titles(people['dic'])[-1] == f'Internship request {reference} is waiting for you (Under DIC Verification)'
+
+
+def test_supervisor_returns_the_final_work_to_the_student(api, people, submitted_final):
+    auth_as(api, people['faculty'])
+    returned = api.post(f'{REVIEW}{submitted_final}/actions/', {'action': 'return_final',
+                                                               'remarks': 'Expand the final report.'}, format='json')
+    assert returned.json()['status'] == 'in_progress'
+    assert titles(people['student'])[-1].endswith('was returned to you by your Faculty Supervisor')
+
+
+@pytest.fixture
+def evaluated(api, people, submitted_final):
+    auth_as(api, people['faculty'])
+    api.post(f'{REVIEW}{submitted_final}/evaluation/', EVALUATION, format='json')
+    accept_all(api, submitted_final)
+    api.post(f'{REVIEW}{submitted_final}/form-c/', {'file': upload('form-c.pdf')})
+    api.post(f'{REVIEW}{submitted_final}/actions/', {'action': 'submit_evaluation'}, format='json')
+    return submitted_final
+
+
+@pytest.mark.parametrize('action, stage', [('verify', 'placement_verification'),
+                                           ('return_to_supervisor', 'faculty_review'),
+                                           ('return_to_student', 'in_progress')])
+def test_dic_verifies_or_returns(api, people, evaluated, action, stage):
+    auth_as(api, people['dic'])
+    detail = api.get(f'{REVIEW}{evaluated}/').json()
+    assert [a['action'] for a in detail['available_actions']] == ['verify', 'return_to_supervisor',
+                                                                  'return_to_student']
+    assert detail['evaluation']['grade'] == 'A-'  # the DIC sees the grade it verifies
+    moved = api.post(f'{REVIEW}{evaluated}/actions/', {'action': action, 'remarks': 'Checked.'}, format='json')
+    assert moved.json()['status'] == stage

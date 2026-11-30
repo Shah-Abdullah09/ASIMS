@@ -423,3 +423,26 @@ test('the student dashboard shows the current internship and what is overdue', a
   expect(mine).toHaveTextContent('Internship INT-2026-0009: Internship in progress. 2 item(s) overdue.')
 })
 
+
+test('Placement merges a duplicate company', async () => {
+  const list = [{ ...COMPANY, internship_count: 0 }, { id: 4, name: 'Systems Limited', address: 'Lahore',
+    contact_person: '', contact_email: '', contact_phone: '1', internship_count: 1 }]
+  mockApi([
+    ['GET', '/internships/companies/', () => list],
+    ['POST', '/internships/companies/4/merge/', () => list[0]],
+  ], PLACEMENT)
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  renderAt('/internships/companies')
+  const duplicate = await screen.findByRole('listitem', { name: 'Systems Limited' }, { timeout: 4000 })
+  await userEvent.selectOptions(within(duplicate).getByLabelText('Duplicate of'), '3')
+  await userEvent.click(within(duplicate).getByRole('button', { name: 'Merge' }))
+  expect(calls.find((c) => c.method === 'POST').body).toEqual({ into: 3 })
+})
+
+test('students find the blank forms on their internship page', async () => {
+  mockApi([['GET', '/internships/requests/', () => ({ count: 0, results: [] })]])
+  renderAt('/internships')
+  const blank = await screen.findByRole('region', { name: 'Blank forms' }, { timeout: 4000 })
+  expect(within(blank).getAllByRole('button').map((b) => b.textContent)).toEqual([
+    'Form C, site supervisor evaluation', 'Form D, progress form', 'Form E, activity log'])
+})

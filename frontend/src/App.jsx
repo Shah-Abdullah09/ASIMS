@@ -4,6 +4,7 @@ import { useAuth } from './AuthContext.jsx'
 import NotificationBell from './notifications/NotificationBell.jsx'
 import NotificationsPage from './notifications/NotificationsPage.jsx'
 import { AuditLogPage, ManageCycles, ManageDeadlines, ManageDepartments, ManagePrograms } from './manage/ManageRecords.jsx'
+import Companies from './internship/Companies.jsx'
 import InternshipForm from './internship/InternshipForm.jsx'
 import InternshipHome from './internship/InternshipHome.jsx'
 import InternshipReports from './internship/InternshipReports.jsx'
@@ -84,6 +85,7 @@ export default function App() {
         <Route path="/scholarships/:id/status" element={<RequireAuth role="student"><StatusPage /></RequireAuth>} />
         <Route path="/scholarships/:id/:step" element={<RequireAuth role="student"><ApplicationWizard /></RequireAuth>} />
         <Route path="/internships" element={<RequireAuth role="student"><InternshipHome /></RequireAuth>} />
+        <Route path="/internships/companies" element={<RequireAuth role={PLACEMENT}><Companies /></RequireAuth>} />
         <Route path="/internships/review" element={<RequireAuth role={INTERNSHIP_STAFF}><StaffQueue /></RequireAuth>} />
         <Route path="/internships/review/:id" element={<RequireAuth role={INTERNSHIP_STAFF}><StaffRequest /></RequireAuth>} />
         <Route path="/internships/:id" element={<RequireAuth role="student"><InternshipStatus /></RequireAuth>} />

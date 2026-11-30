@@ -3,7 +3,9 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../AuthContext.jsx'
 import { day } from '../common/dates.js'
-import { STAFF_QUEUES, STATUS_LABELS } from './options.js'
+import { PLACEMENT } from '../review/roles.js'
+import { PrintForms } from './Evaluation.jsx'
+import { BLANK_FORMS, STAFF_QUEUES, STATUS_LABELS } from './options.js'
 
 const STAGE_FILTERS = Object.entries(STATUS_LABELS).filter(([value]) => value !== 'draft')
 
@@ -39,6 +41,7 @@ export default function StaffQueue() {
       <p className="crumbs"><Link to="/dashboard">Dashboard</Link></p>
       <h1>Internship requests</h1>
       <p className="field-hint">{STAFF_QUEUES[user.role]}</p>
+      {PLACEMENT.includes(user.role) && <p><Link to="/internships/companies">Companies</Link>: correct details, merge duplicates.</p>}
       <form className="filters" role="search" onSubmit={(e) => { e.preventDefault(); setFilter('search', search.trim()) }}>
         <label>Stage
           <select value={params.get('status') || ''} onChange={(e) => setFilter('status', e.target.value)}>
@@ -93,6 +96,7 @@ export default function StaffQueue() {
           )}
         </>
       )}
+      <PrintForms forms={BLANK_FORMS} title="Blank forms" />
     </main>
   )
 }

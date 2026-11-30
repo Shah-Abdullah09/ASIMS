@@ -910,3 +910,33 @@ def test_staff_dashboards_count_the_work_waiting(api, people, started):
     counts = tiles(api)
     assert counts['Documents not checked yet'] == 1  # the joining form
     assert counts['Letters waiting for the signed copy'] == 1
+
+
+# ---------- company merge and blank forms ----------
+
+def test_placement_merges_a_duplicate_company(api, people, company, started):
+    auth_as(api, people['student'])
+    duplicate_id = api.post(COMPANIES, {'name': 'Systems Limited', 'address': 'Lahore', 'contact_phone': '1'},
+                            format='json').json()['id']
+    Internship.objects.filter(pk=started).update(company_id=duplicate_id)
+    assert api.post(f'{COMPANIES}{duplicate_id}/merge/', {'into': company.pk}, format='json').status_code == 403
+
+    auth_as(api, people['placement'])
+    listed = {c['name']: c['internship_count'] for c in api.get(COMPANIES).json()}
+    assert listed == {'Systems Limited': 1, 'Systems Ltd': 0}
+    assert api.post(f'{COMPANIES}{company.pk}/merge/', {'into': company.pk}, format='json').status_code == 400
+    merged = api.post(f'{COMPANIES}{duplicate_id}/merge/', {'into': company.pk}, format='json').json()
+    assert (merged['name'], merged['internship_count']) == ('Systems Ltd', 1)
+    assert Internship.objects.get(pk=started).company_id == company.pk
+    assert not Company.objects.filter(pk=duplicate_id).exists()
+    assert AuditLog.objects.filter(action=AuditAction.COMPANY_CHANGED, details__change='merged').exists()
+
+
+@pytest.mark.parametrize('form, expected', [('form-c', 'Proves to be reliable and dependable: 1 2 3 4 5'),
+                                            ('form-d', 'c) Limitations and challenges'),
+                                            ('form-e', 'Week 8 - tasks performed')])
+def test_blank_forms_download(api, people, form, expected):
+    auth_as(api, people['student'])
+    response = api.get(f'/api/v1/internships/blank-forms/{form}/')
+    assert response.status_code == 200 and expected in all_pages(response)
+    assert api.get('/api/v1/internships/blank-forms/form-x/').status_code == 404

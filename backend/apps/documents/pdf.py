@@ -19,7 +19,7 @@ GREY = HexColor('#555555')
 BOTTOM = 25 * mm  # text stops above the footer
 UNIVERSITY = 'Air University Multan'
 # Contact line under the office name (from the official internship forms)
-OFFICE_CONTACT = {'Placement Office': 'Bahawalpur Road, Multan · 061-4508500 Ext. 535 · placement@aumc.edu.pk'}
+OFFICE_CONTACT = {'Placement Office': 'Bahawalpur Road, Multan | 061-4508500 Ext. 535 | placement@aumc.edu.pk'}
 
 
 class Letter:

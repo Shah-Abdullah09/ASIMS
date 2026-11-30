@@ -15,6 +15,7 @@ urlpatterns = [
     path('internships/documents/<int:doc_id>/', views.DocumentDownloadView.as_view(), name='internship-document'),
     path('internships/summary/<int:internship_id>/', views.SummaryDownloadView.as_view(), name='internship-summary'),
     path('internships/forms/<int:internship_id>/<str:form>/', views.FormDownloadView.as_view(), name='internship-form'),
+    path('internships/blank-forms/<str:form>/', views.BlankFormView.as_view(), name='internship-blank-form'),
     path('internships/dashboard/', dashboard.DashboardView.as_view(), name='internship-dashboard'),
     path('reports/internships/', reports.InternshipSummaryView.as_view(), name='internship-summary-report'),
     path('reports/internships.csv', reports.InternshipExportView.as_view(), name='internship-export'),

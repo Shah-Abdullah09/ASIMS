@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api.js'
 import { day } from '../common/dates.js'
-import { EDITABLE, STATUS_LABELS } from './options.js'
+import { PrintForms } from './Evaluation.jsx'
+import { BLANK_FORMS, EDITABLE, STATUS_LABELS } from './options.js'
 
 /** The student's internship requests; a new one can be started when none is open. */
 export default function InternshipHome() {
@@ -54,6 +55,7 @@ export default function InternshipHome() {
       {!open && (
         <button type="button" disabled={starting} onClick={start}>{starting ? 'Starting...' : 'Start an internship request'}</button>
       )}
+      <PrintForms forms={BLANK_FORMS} title="Blank forms" />
     </main>
   )
 }

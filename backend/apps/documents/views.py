@@ -1,10 +1,31 @@
-from django.http import FileResponse
+import csv
+import io
+
+from django.http import FileResponse, HttpResponse
 
 
 def private_file(file, content_type, filename):
     """Stream a stored file to a user the caller has already checked. Files are never exposed by a public URL,
     and browsers and proxies are told not to keep a copy."""
     response = FileResponse(file.open('rb'), content_type=content_type, filename=filename, as_attachment=False)
+    response['Cache-Control'] = 'private, no-store'
+    return response
+
+
+def spreadsheet_safe(value):
+    """Spreadsheet programs run cells starting with = + - @ as formulas; prefix them so they stay text."""
+    text = '' if value is None else str(value)
+    return f"'{text}" if text[:1] in ('=', '+', '-', '@') else text
+
+
+def csv_response(filename, columns, rows):
+    """A CSV download that opens in Excel (UTF-8 with a byte order mark), every cell kept as text."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(columns)
+    writer.writerows([spreadsheet_safe(value) for value in row] for row in rows)
+    response = HttpResponse('\ufeff' + buffer.getvalue(), content_type='text/csv; charset=utf-8')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
     response['Cache-Control'] = 'private, no-store'
     return response
 

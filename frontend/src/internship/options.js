@@ -83,6 +83,13 @@ export const weekStarted = (request, week) => addDays(request.start_date, (week 
  * schedules it: { due_on, done, overdue }, or undefined before the internship starts. */
 export const scheduleItem = (request, key) => request.schedule.find((item) => item.key === key)
 
+/** The blank official forms, to print and fill in by hand. */
+export const BLANK_FORMS = [
+  { title: 'Form C, site supervisor evaluation', url: '/api/v1/internships/blank-forms/form-c/' },
+  { title: 'Form D, progress form', url: '/api/v1/internships/blank-forms/form-d/' },
+  { title: 'Form E, activity log', url: '/api/v1/internships/blank-forms/form-e/' },
+]
+
 /** The Placement Office's check of a document at the final verification. */
 export const DOCUMENT_REVIEW = { verified: 'Verified', needs_clarification: 'Needs clarification' }
 

@@ -25,13 +25,14 @@ from apps.workflow.views import run_action, workflow_error
 
 from .access import STAFF_ROLES, can_open, visible_internships
 from .alerts import signed_letter_ready
-from .choices import DocumentKind, InternshipStatus, ReviewStatus
-from .forms import render_form_d, render_form_e
+from .choices import DocumentKind, InternshipStatus
+from .forms import BLANK_FORMS, render_form_d, render_form_e
 from .letters import issue_recommendation_letter, render_completion_summary
 from .models import Company, FinalDeadline, Internship, InternshipDocument, RecommendationLetter
-from .progress import review_entry, save_entry, store_document
+from .progress import review_entry, save_entry, store_document, to_review
 from .serializers import (ActivityLogEntrySerializer, AssignSupervisorSerializer, CompanySerializer,
                           DocumentUploadSerializer, EvaluationSerializer, FinalDeadlineSerializer, InternshipSerializer,
+                          MergeSerializer,
                           ProgressReportSerializer, ReviewSerializer, SiteSupervisorSerializer,
                           StaffInternshipListSerializer, StaffInternshipSerializer, SubmitSerializer,
                           SupervisorSerializer)
@@ -172,10 +173,7 @@ class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         if search := params.get('search', '').strip():
             qs = qs.filter(Q(student__full_name__icontains=search) | Q(student__email__icontains=search)
                            | Q(student__registration_id__icontains=search) | Q(company__name__icontains=search))
-        pending = ReviewStatus.PENDING
-        qs = qs.annotate(to_review=Count('activity_log', filter=Q(activity_log__review_status=pending), distinct=True)
-                         + Count('progress_reports', filter=Q(progress_reports__review_status=pending), distinct=True))
-        return qs.order_by('-submitted_at', 'pk')
+        return qs.annotate(to_review=to_review()).order_by('-submitted_at', 'pk')
 
     @action(detail=True, methods=['post'], url_path='actions')
     def take_action(self, request, pk=None):
@@ -339,6 +337,18 @@ class FormDownloadView(APIView):
         raise NotFound('This form has nothing written in it yet.')
 
 
+class BlankFormView(APIView):
+    """The blank official forms to print and fill in by hand: form-c, form-d or form-e."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={(200, 'application/pdf'): OpenApiTypes.BINARY})
+    def get(self, request, form):
+        if form not in BLANK_FORMS:
+            raise NotFound()
+        return pdf_response(BLANK_FORMS[form](), f'{form}-blank.pdf')
+
+
 class SummaryDownloadView(APIView):
     """The completion summary of a completed internship, for its student or staff who can open it."""
 
@@ -429,13 +439,15 @@ class CompanyViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Upda
     http_method_names = ['get', 'post', 'patch', 'head', 'options']
 
     def get_permissions(self):
-        roles = PLACEMENT_ROLES if self.action == 'partial_update' else (Role.STUDENT, Role.DIC, *PLACEMENT_ROLES)
+        placement_only = self.action in ('partial_update', 'merge')
+        roles = PLACEMENT_ROLES if placement_only else (Role.STUDENT, Role.DIC, *PLACEMENT_ROLES)
         return [has_role(*roles)()]
 
     def get_queryset(self):
+        qs = self.queryset.annotate(internship_count=Count('internships'))
         if search := self.request.query_params.get('search', '').strip():
-            return self.queryset.filter(name__icontains=search)
-        return self.queryset
+            return qs.filter(name__icontains=search)
+        return qs
 
     def perform_create(self, serializer):
         company = serializer.save(added_by=self.request.user)
@@ -445,3 +457,19 @@ class CompanyViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.Upda
         company = serializer.save()
         record(AuditAction.COMPANY_CHANGED, request=self.request, target=company, change='updated',
                fields=sorted(serializer.validated_data))
+
+    @action(detail=True, methods=['post'])
+    def merge(self, request, pk=None):
+        """Merge this duplicate into another company ({into}): its internships move there and it is removed."""
+        duplicate = self.get_object()
+        serializer = MergeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        into = serializer.validated_data['into']
+        if into.pk == duplicate.pk:
+            raise ValidationError({'into': 'Choose a different company to merge into.'})
+        with transaction.atomic():
+            moved = duplicate.internships.update(company=into)
+            record(AuditAction.COMPANY_CHANGED, request=request, target=into, change='merged', merged=duplicate.name,
+                   into=into.name, internships=moved)
+            duplicate.delete()
+        return Response(CompanySerializer(self.get_queryset().get(pk=into.pk)).data)

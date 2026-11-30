@@ -1,6 +1,7 @@
 """The student's work during the internship (documents, Form E weekly log, Form D progress reports) and the
 Faculty Supervisor's review of it. Both kinds of entry follow the same rules (models.SupervisedEntry)."""
 from django.db import transaction
+from django.db.models import Count, Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -10,6 +11,13 @@ from apps.audit.models import AuditAction
 from .alerts import work_reviewed, work_saved
 from .choices import ReviewStatus
 from .models import InternshipDocument
+
+
+def to_review():
+    """An expression counting the log entries and progress reports waiting for the Faculty Supervisor's review."""
+    pending = ReviewStatus.PENDING
+    return (Count('activity_log', filter=Q(activity_log__review_status=pending), distinct=True)
+            + Count('progress_reports', filter=Q(progress_reports__review_status=pending), distinct=True))
 
 
 def store_document(internship, kind, serializer, request):

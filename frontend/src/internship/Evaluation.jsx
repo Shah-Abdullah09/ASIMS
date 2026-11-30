@@ -3,13 +3,13 @@ import { api, apiUpload, openProtectedFile } from '../api.js'
 import FilePicker from '../common/FilePicker.jsx'
 import { checkFile, uploadError } from '../common/files.js'
 
-/** Forms D and E filled in with the student's work, to print and sign. */
-export function PrintForms({ forms }) {
+/** Forms to open and print: Forms D and E filled in with the student's work, or the blank forms. */
+export function PrintForms({ forms, title = 'Forms to print and sign' }) {
   const [error, setError] = useState('')
   if (forms.length === 0) return null
   return (
-    <section aria-label="Forms to print">
-      <h3>Forms to print and sign</h3>
+    <section aria-label={title}>
+      <h3>{title}</h3>
       <div className="actions">
         {forms.map((f) => (
           <button key={f.url} type="button" className="secondary"

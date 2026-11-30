@@ -388,3 +388,61 @@ test('a completed internship shows the student the grade, the summary and the fo
   expect(screen.getByRole('button', { name: 'Form E, activity log' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Submit final work/ })).not.toBeInTheDocument()
 })
+
+test('Placement reads the internship report and downloads the CSV', async () => {
+  const report = { year: null, years: [2026], submitted: 3, in_progress: 1, completed: 1, rejected: 1, average_total: '84.0',
+    by_stage: [{ stage: 'completed', label: 'Completed', count: 1 }],
+    by_department: [{ department: 'Computer Science', submitted: 3, completed: 1, rejected: 1 }],
+    by_company: [{ company: 'Systems Ltd', count: 2 }], grades: [{ grade: 'A-', count: 1 }] }
+  mockApi([['GET', '/reports/internships/', () => report]], PLACEMENT)
+  renderAt('/dashboard')
+  await userEvent.click(await screen.findByRole('link', { name: 'Internship reports' }, { timeout: 4000 }))
+  expect(await screen.findByText('84.0 / 100')).toBeInTheDocument()
+  expect(within(screen.getByRole('region', { name: 'Companies (top 10)' })).getByText('Systems Ltd')).toBeInTheDocument()
+  expect(within(screen.getByRole('region', { name: 'Grades of completed internships' })).getByText('A-')).toBeInTheDocument()
+  await userEvent.selectOptions(screen.getByLabelText('Year'), '2026')
+  expect(calls.some((c) => c.url.endsWith('/reports/internships/?year=2026'))).toBe(true)
+})
+
+test('the DIC dashboard shows the work waiting, each linking to its queue', async () => {
+  mockApi([['GET', '/internships/dashboard/', () => ({ tiles: [
+    { label: 'Requests to review', count: 2, status: 'dic_review' }, { label: 'Records to verify', count: 0,
+      status: 'dic_verification' }] })]], DIC)
+  renderAt('/dashboard')
+  const work = await screen.findByRole('list', { name: 'Internship work' }, { timeout: 4000 })
+  expect(within(work).getByRole('link', { name: 'Requests to review' })).toHaveAttribute('href',
+    '/internships/review?status=dic_review')
+  expect(within(work).getByText('2')).toBeInTheDocument()
+})
+
+test('the student dashboard shows the current internship and what is overdue', async () => {
+  mockApi([['GET', '/internships/dashboard/', () => ({ internship: { id: 9, reference: 'INT-2026-0009',
+    status: 'in_progress', status_label: 'Internship in progress', overdue: 2 } })]])
+  renderAt('/dashboard')
+  const mine = await screen.findByLabelText('Your internship', {}, { timeout: 4000 })
+  expect(mine).toHaveTextContent('Internship INT-2026-0009: Internship in progress. 2 item(s) overdue.')
+})
+
+
+test('Placement merges a duplicate company', async () => {
+  const list = [{ ...COMPANY, internship_count: 0 }, { id: 4, name: 'Systems Limited', address: 'Lahore',
+    contact_person: '', contact_email: '', contact_phone: '1', internship_count: 1 }]
+  mockApi([
+    ['GET', '/internships/companies/', () => list],
+    ['POST', '/internships/companies/4/merge/', () => list[0]],
+  ], PLACEMENT)
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  renderAt('/internships/companies')
+  const duplicate = await screen.findByRole('listitem', { name: 'Systems Limited' }, { timeout: 4000 })
+  await userEvent.selectOptions(within(duplicate).getByLabelText('Duplicate of'), '3')
+  await userEvent.click(within(duplicate).getByRole('button', { name: 'Merge' }))
+  expect(calls.find((c) => c.method === 'POST').body).toEqual({ into: 3 })
+})
+
+test('students find the blank forms on their internship page', async () => {
+  mockApi([['GET', '/internships/requests/', () => ({ count: 0, results: [] })]])
+  renderAt('/internships')
+  const blank = await screen.findByRole('region', { name: 'Blank forms' }, { timeout: 4000 })
+  expect(within(blank).getAllByRole('button').map((b) => b.textContent)).toEqual([
+    'Form C, site supervisor evaluation', 'Form D, progress form', 'Form E, activity log'])
+})

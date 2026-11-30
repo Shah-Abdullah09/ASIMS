@@ -2,17 +2,20 @@
 
 Automated Scholarship and Internship Management System, Air University Multan Campus (FYP).
 
-**Scholarship module (release `v1.0`):** the Need Based Financial Grant application (Form 1) and stamp-paper
-income declarations (Form 2), the approval chain (Placement Office, DAC, Director, Registrar, Vice Chancellor),
-Finance's fee adjustment and the award letter, an automatic document check (OCR), notifications, reports and the
-Administrator's management screens.
+Release `v2.0` covers both modules.
 
-**Internship module (in progress, `v0.9` released, `v2.0` planned):** the student's internship request with a shared
-company list, review by the Departmental Internship Coordinator (DIC), approval by the Placement Office, the
-Internship Recommendation Letter (PDF, signed copy and scan), assignment of a Faculty Supervisor, the joining form
-and internship documents, the weekly activity log (Form E) and progress reports (Form D) reviewed by the Faculty
-Supervisor. Still to come: the final report, the site supervisor's evaluation (Form C), grading, DIC and Placement
-verification, deadlines and reminders, dashboards and internship reports.
+**Scholarship module:** the Need Based Financial Grant application (Form 1) and stamp-paper income declarations
+(Form 2), the approval chain (Placement Office, DAC, Director, Registrar, Vice Chancellor), Finance's fee adjustment
+and the award letter, an automatic document check (OCR), notifications, reports and the Administrator's management
+screens.
+
+**Internship module:** the student's internship request with a shared company list; review by the Departmental
+Internship Coordinator (DIC) and approval by the Placement Office; the Internship Recommendation Letter (PDF, signed
+copy and scan); the Faculty Supervisor assigned by the DIC; the joining form and internship documents; the weekly
+activity log (Form E) and progress reports (Form D) reviewed by the Faculty Supervisor, with deadlines and reminders;
+the final work, the site supervisor's evaluation (Form C) and the grade; DIC verification and the Placement Office's
+final check of every document; the completion summary; printed and blank Forms C, D and E; dashboards for each role,
+internship reports with CSV export and company merging.
 
 ## Stack
 - Backend: Django 5 + Django REST Framework, JWT (SimpleJWT), PostgreSQL; ReportLab (letters as PDF);
@@ -71,6 +74,12 @@ members, DICs and Faculty Supervisors belong to a department. Programs are manag
 Set `DJANGO_DEBUG=False`, a long random `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` and `CORS_ALLOWED_ORIGINS`.
 HTTPS redirect, secure cookies and HSTS switch on automatically; behind an HTTPS proxy also set
 `DJANGO_BEHIND_PROXY=True`. Run `python manage.py check --deploy`.
+
+## Internship settings
+Policy values are kept in one place, `backend/apps/internships/choices.py`: the 6 or 8 week duration, the Form C
+statements, the marks (Forms D and E 20, final report 30, viva 20, Form C 30) and the letter-grade scale
+(`GRADE_SCALE`, to be checked against the university's official scale). The final deadline of each year is set under
+Manage > Internship deadlines.
 
 ## Development workflow
 One branch per phase (`phase-N-name`). A phase is merged into `main` and tagged only after its tests pass on CI

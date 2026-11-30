@@ -13,9 +13,15 @@ from .workflow import available_actions
 
 
 class CompanySerializer(serializers.ModelSerializer):
+    internship_count = serializers.SerializerMethodField()
+
     class Meta:
         model = Company
-        fields = ['id', 'name', 'address', 'contact_person', 'contact_email', 'contact_phone']
+        fields = ['id', 'name', 'address', 'contact_person', 'contact_email', 'contact_phone', 'internship_count']
+
+    def get_internship_count(self, obj) -> int | None:
+        """How many internships use the company (in the company list only)."""
+        return getattr(obj, 'internship_count', None)
 
     def validate_name(self, value):
         value = value.strip()
@@ -121,6 +127,10 @@ class ProgressReportSerializer(EntrySerializer):
 class ReviewSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=[ReviewStatus.ACCEPTED, ReviewStatus.NEEDS_REVISION])
     remarks = serializers.CharField(required=False, allow_blank=True, max_length=2000, default='')
+
+
+class MergeSerializer(serializers.Serializer):
+    into = serializers.PrimaryKeyRelatedField(queryset=Company.objects.all())
 
 
 class InternshipStatusChangeSerializer(StatusChangeSerializer):

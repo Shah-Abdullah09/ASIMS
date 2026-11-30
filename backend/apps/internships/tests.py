@@ -19,7 +19,7 @@ from apps.notifications.models import Notification
 from apps.workflow.engine import WorkflowError
 
 from .deadlines import schedule
-from .models import Company, Internship
+from .models import Company, FinalDeadline, Internship
 from .workflow import RUNNER
 
 REQUESTS = '/api/v1/internships/requests/'
@@ -848,3 +848,95 @@ def test_long_text_continues_on_a_new_page(api, people, started):
     response = api.get(f'/api/v1/internships/forms/{started}/form-e/')
     assert len(PdfReader(BytesIO(response.content)).pages) > 1
     assert 'Faculty supervisor signature' in all_pages(response)
+
+
+# ---------- reports ----------
+
+def test_internship_report_counts_stages_departments_companies_and_grades(api, people, at_placement):
+    for doc in documents(api, at_placement).values():
+        review(api, at_placement, doc)
+    api.post(f'{REVIEW}{at_placement}/actions/', {'action': 'complete'}, format='json')
+    Internship.objects.create(student=people['other_student'])  # a draft: not counted
+
+    report = api.get('/api/v1/reports/internships/').json()
+    assert (report['submitted'], report['completed'], report['in_progress'], report['rejected']) == (1, 1, 0, 0)
+    assert report['average_total'] == '84.0' and report['grades'] == [{'grade': 'A-', 'count': 1}]
+    assert report['by_company'] == [{'company': 'Systems Ltd', 'count': 1}]
+    assert report['by_department'] == [{'department': 'Computer Science', 'submitted': 1, 'completed': 1,
+                                        'rejected': 0}]
+    assert report['years'] == [2026]
+    assert api.get('/api/v1/reports/internships/', {'year': 2025}).json()['submitted'] == 0
+
+    csv_text = api.get('/api/v1/reports/internships.csv').content.decode('utf-8-sig')
+    header, row = csv_text.splitlines()[:2]
+    assert header.startswith('Internship ID,Student,Registration ID')
+    assert 'Systems Ltd' in row and row.endswith('84.0,A-')
+
+
+@pytest.mark.parametrize('who', ['dic', 'student', 'faculty'])
+def test_only_placement_sees_the_internship_reports(api, people, assigned, who):
+    auth_as(api, people[who])
+    assert api.get('/api/v1/reports/internships/').status_code == 403
+    assert api.get('/api/v1/reports/internships.csv').status_code == 403
+
+
+# ---------- dashboards ----------
+
+DASHBOARD = '/api/v1/internships/dashboard/'
+
+
+def tiles(api):
+    return {t['label']: t['count'] for t in api.get(DASHBOARD).json()['tiles']}
+
+
+def test_student_dashboard_shows_the_current_internship(api, people, started):
+    start = timezone.localdate() - timedelta(days=30)
+    Internship.objects.filter(pk=started).update(start_date=start)
+    FinalDeadline.objects.create(year=start.year, due_on=date(start.year + 1, 12, 31))  # final documents not due
+    mine = api.get(DASHBOARD).json()['internship']
+    # 30 days in: progress reports 1 and 2 (due day 13 and 27) and the logs of weeks 1-3 (due day 13, 20, 27)
+    assert (mine['status'], mine['overdue']) == ('in_progress', 2 + 3)
+    auth_as(api, people['other_student'])
+    assert api.get(DASHBOARD).json() == {'internship': None}
+
+
+def test_staff_dashboards_count_the_work_waiting(api, people, started):
+    api.post(f'{REQUESTS}{started}/activity-log/', {'week': 1, 'tasks': 'Induction.'}, format='json')
+    auth_as(api, people['faculty'])
+    assert tiles(api) == {'Current students': 1, 'Log entries and reports to review': 1, 'Final work to evaluate': 0}
+    auth_as(api, people['dic'])
+    assert tiles(api)['Internships in progress'] == 1
+    auth_as(api, people['placement'])
+    counts = tiles(api)
+    assert counts['Documents not checked yet'] == 1  # the joining form
+    assert counts['Letters waiting for the signed copy'] == 1
+
+
+# ---------- company merge and blank forms ----------
+
+def test_placement_merges_a_duplicate_company(api, people, company, started):
+    auth_as(api, people['student'])
+    duplicate_id = api.post(COMPANIES, {'name': 'Systems Limited', 'address': 'Lahore', 'contact_phone': '1'},
+                            format='json').json()['id']
+    Internship.objects.filter(pk=started).update(company_id=duplicate_id)
+    assert api.post(f'{COMPANIES}{duplicate_id}/merge/', {'into': company.pk}, format='json').status_code == 403
+
+    auth_as(api, people['placement'])
+    listed = {c['name']: c['internship_count'] for c in api.get(COMPANIES).json()}
+    assert listed == {'Systems Limited': 1, 'Systems Ltd': 0}
+    assert api.post(f'{COMPANIES}{company.pk}/merge/', {'into': company.pk}, format='json').status_code == 400
+    merged = api.post(f'{COMPANIES}{duplicate_id}/merge/', {'into': company.pk}, format='json').json()
+    assert (merged['name'], merged['internship_count']) == ('Systems Ltd', 1)
+    assert Internship.objects.get(pk=started).company_id == company.pk
+    assert not Company.objects.filter(pk=duplicate_id).exists()
+    assert AuditLog.objects.filter(action=AuditAction.COMPANY_CHANGED, details__change='merged').exists()
+
+
+@pytest.mark.parametrize('form, expected', [('form-c', 'Proves to be reliable and dependable: 1 2 3 4 5'),
+                                            ('form-d', 'c) Limitations and challenges'),
+                                            ('form-e', 'Week 8 - tasks performed')])
+def test_blank_forms_download(api, people, form, expected):
+    auth_as(api, people['student'])
+    response = api.get(f'/api/v1/internships/blank-forms/{form}/')
+    assert response.status_code == 200 and expected in all_pages(response)
+    assert api.get('/api/v1/internships/blank-forms/form-x/').status_code == 404

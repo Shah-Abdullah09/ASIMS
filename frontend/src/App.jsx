@@ -4,8 +4,10 @@ import { useAuth } from './AuthContext.jsx'
 import NotificationBell from './notifications/NotificationBell.jsx'
 import NotificationsPage from './notifications/NotificationsPage.jsx'
 import { AuditLogPage, ManageCycles, ManageDeadlines, ManageDepartments, ManagePrograms } from './manage/ManageRecords.jsx'
+import Companies from './internship/Companies.jsx'
 import InternshipForm from './internship/InternshipForm.jsx'
 import InternshipHome from './internship/InternshipHome.jsx'
+import InternshipReports from './internship/InternshipReports.jsx'
 import InternshipStatus from './internship/InternshipStatus.jsx'
 import { INTERNSHIP_STAFF } from './internship/options.js'
 import StaffQueue from './internship/StaffQueue.jsx'
@@ -25,7 +27,7 @@ import ScholarshipHome from './scholarship/ScholarshipHome.jsx'
 import StatusPage from './scholarship/StatusPage.jsx'
 import ReviewDetail from './review/ReviewDetail.jsx'
 import ReviewList from './review/ReviewList.jsx'
-import { REPORT_ROLES, STAFF } from './review/roles.js'
+import { PLACEMENT, REPORT_ROLES, STAFF } from './review/roles.js'
 
 /** Only signed-in users; with `role`, only that role (or one of a list of roles). */
 function RequireAuth({ children, role }) {
@@ -74,6 +76,7 @@ export default function App() {
         <Route path="/manage/deadlines" element={<RequireAuth role="administrator"><ManageDeadlines /></RequireAuth>} />
         <Route path="/manage/audit" element={<RequireAuth role="administrator"><AuditLogPage /></RequireAuth>} />
         <Route path="/reports" element={<RequireAuth role={REPORT_ROLES}><ReportsPage /></RequireAuth>} />
+        <Route path="/reports/internships" element={<RequireAuth role={PLACEMENT}><InternshipReports /></RequireAuth>} />
         <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
         <Route path="/scholarships" element={<RequireAuth role="student"><ScholarshipHome /></RequireAuth>} />
         <Route path="/scholarships/:id/review" element={<RequireAuth role="student"><ApplicationReview /></RequireAuth>} />
@@ -82,6 +85,7 @@ export default function App() {
         <Route path="/scholarships/:id/status" element={<RequireAuth role="student"><StatusPage /></RequireAuth>} />
         <Route path="/scholarships/:id/:step" element={<RequireAuth role="student"><ApplicationWizard /></RequireAuth>} />
         <Route path="/internships" element={<RequireAuth role="student"><InternshipHome /></RequireAuth>} />
+        <Route path="/internships/companies" element={<RequireAuth role={PLACEMENT}><Companies /></RequireAuth>} />
         <Route path="/internships/review" element={<RequireAuth role={INTERNSHIP_STAFF}><StaffQueue /></RequireAuth>} />
         <Route path="/internships/review/:id" element={<RequireAuth role={INTERNSHIP_STAFF}><StaffRequest /></RequireAuth>} />
         <Route path="/internships/:id" element={<RequireAuth role="student"><InternshipStatus /></RequireAuth>} />

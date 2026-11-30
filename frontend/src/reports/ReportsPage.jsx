@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api, downloadProtectedFile } from '../api.js'
 import { useAuth } from '../AuthContext.jsx'
 import { rupees } from '../common/convert.js'
+import { CountTable, StatTiles } from '../common/ReportParts.jsx'
 
 const CAN_EXPORT = ['placement_officer', 'administrator']
 
@@ -50,33 +51,14 @@ export default function ReportsPage() {
       {error && <p className="field-error" role="alert">{error}</p>}
       {!data ? <p>Loading...</p> : (
         <>
-          <ul className="stat-tiles" aria-label="Headline figures">
-            {tiles.map(([label, value]) => (
-              <li key={label} className="stat-tile"><span className="stat-value">{value}</span><span className="stat-label">{label}</span></li>
-            ))}
-          </ul>
+          <StatTiles tiles={tiles} />
           <p className="field-hint">Drafts are not counted. Approved includes completed cases.</p>
           <div className="report-tables">
-            <section aria-labelledby="by-stage">
-              <h2 id="by-stage">By stage</h2>
-              <table className="list-table">
-                <thead><tr><th scope="col">Stage</th><th scope="col" className="num">Applications</th></tr></thead>
-                <tbody>{data.by_stage.map((r) => <tr key={r.stage}><td>{r.label}</td><td className="num">{r.count}</td></tr>)}</tbody>
-              </table>
-            </section>
-            <section aria-labelledby="by-department">
-              <h2 id="by-department">By department</h2>
-              {data.by_department.length === 0 ? <p>No applications yet.</p> : (
-                <table className="list-table">
-                  <thead><tr><th scope="col">Department</th><th scope="col" className="num">Submitted</th><th scope="col" className="num">Approved</th><th scope="col" className="num">Rejected</th></tr></thead>
-                  <tbody>
-                    {data.by_department.map((r) => (
-                      <tr key={r.department}><td>{r.department}</td><td className="num">{r.submitted}</td><td className="num">{r.approved}</td><td className="num">{r.rejected}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </section>
+            <CountTable id="by-stage" title="By stage" rows={data.by_stage}
+              columns={[['Stage', (r) => r.label], ['Applications', (r) => r.count, true]]} />
+            <CountTable id="by-department" title="By department" rows={data.by_department} empty="No applications yet."
+              columns={[['Department', (r) => r.department], ['Submitted', (r) => r.submitted, true],
+                ['Approved', (r) => r.approved, true], ['Rejected', (r) => r.rejected, true]]} />
           </div>
         </>
       )}

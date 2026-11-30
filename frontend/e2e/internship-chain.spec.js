@@ -238,4 +238,16 @@ test('an internship goes from the request to completion', async ({ page }) => {
   await expect(result.getByText('A-', { exact: true })).toBeVisible()
   await expect(result.getByRole('button', { name: 'Download completion summary' })).toBeVisible()
   await shot(page, 'student-completed')
+
+  // ---------- 14. The Placement Office's dashboard, reports and company list ----------
+  await login(page, 'placement@e2e.test')
+  await expect(page.getByRole('list', { name: 'Internship work' })).toBeVisible()
+  await shot(page, 'placement-dashboard')
+  await page.getByRole('link', { name: 'Internship reports' }).click()
+  await expect(page.getByRole('region', { name: 'Grades of completed internships' }).getByText('A-')).toBeVisible()
+  await expect(page.getByText('84.0 / 100')).toBeVisible()
+  await shot(page, 'placement-reports')
+  await page.goto('/internships/companies')
+  await expect(page.getByRole('listitem', { name: 'Systems Ltd' })).toContainText('1 internship(s)')
+  await shot(page, 'placement-companies')
 })

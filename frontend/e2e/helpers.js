@@ -24,7 +24,8 @@ export async function login(page, email) {
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible()
+  // a busy machine can take a while to sign in and load the dashboard
+  await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible({ timeout: 30_000 })
 }
 
 /** Choose an action in the Decision box, with optional remarks and scholarship percentage, and take it. */

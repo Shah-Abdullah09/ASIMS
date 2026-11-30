@@ -78,7 +78,8 @@ export default function InternshipStatus() {
       {request.supervisor_name && (
         <section aria-label="Faculty Supervisor">
           <h2>Faculty Supervisor</h2>
-          <p>{request.supervisor_name} ({request.supervisor_email}). Contact your supervisor before the internship starts.</p>
+          <p>{request.supervisor_name} ({request.supervisor_email}).
+            {request.status === 'supervisor_assigned' && ' Contact your supervisor before the internship starts.'}</p>
         </section>
       )}
       {request.evaluation && (

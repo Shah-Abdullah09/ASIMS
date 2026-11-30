@@ -56,7 +56,7 @@ const ACTION_LABELS = {
   submit_final: 'Final work submitted',
   return_final: 'Final work returned to the student',
   submit_evaluation: 'Evaluated and graded',
-  verify: 'Verified by the DIC',
+  verify: 'Verified and forwarded to the Placement Office',
   return_to_supervisor: 'Returned to the Faculty Supervisor',
   return_to_student: 'Returned to the student',
   complete: 'Completed: all documents verified',

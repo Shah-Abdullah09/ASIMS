@@ -13,7 +13,7 @@ from django.db.models.functions import Lower
 from django.utils import timezone
 
 from apps.accounts.models import Program
-from apps.documents.models import IssuedLetter, UploadedFile
+from apps.documents.models import IssuedLetter, ReviewedFile
 from apps.documents.paths import internship_document_path, recommendation_letter_path
 from apps.workflow.models import StatusChangeBase
 
@@ -119,8 +119,9 @@ class RecommendationLetter(IssuedLetter):
         return f'ASIMS/IRL/{internship.reference}'
 
 
-class InternshipDocument(UploadedFile):
-    """One of the student's internship documents; a new upload of the same kind replaces it."""
+class InternshipDocument(ReviewedFile):
+    """One of the internship documents; a new upload of the same kind replaces it. The Placement Office checks each
+    one at the final verification."""
     internship = models.ForeignKey(Internship, on_delete=models.CASCADE, related_name='documents')
     kind = models.CharField(max_length=30, choices=DocumentKind.choices)
     file = models.FileField(upload_to=internship_document_path, max_length=255)

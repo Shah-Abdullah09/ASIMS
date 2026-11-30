@@ -21,13 +21,16 @@ STUDENT_PHRASE = {
     S.FACULTY_REVIEW: 'was submitted to your Faculty Supervisor for evaluation',
     S.DIC_VERIFICATION: 'was evaluated and is with your DIC for verification',
     S.PLACEMENT_VERIFICATION: 'is with the Placement Office for final verification',
+    S.DOCUMENTS_INCOMPLETE: 'needs some documents corrected',
+    S.COMPLETED: 'is completed: your grade and completion summary are ready',
     S.REJECTED: 'was not approved',
 }
 # Returns phrased by who returned the work (the stage alone would read "has started")
 ACTION_PHRASE = {'return_final': 'was returned to you by your Faculty Supervisor',
                  'return_to_student': 'was returned to you by your DIC'}
 # Stages and actions the student is also emailed about
-STUDENT_EMAIL = {S.RETURNED, S.REJECTED, S.APPROVED, S.SUPERVISOR_ASSIGNED, *ACTION_PHRASE}
+STUDENT_EMAIL = {S.RETURNED, S.REJECTED, S.APPROVED, S.SUPERVISOR_ASSIGNED, S.DOCUMENTS_INCOMPLETE, S.COMPLETED,
+                 *ACTION_PHRASE}
 
 
 def student_link(internship):

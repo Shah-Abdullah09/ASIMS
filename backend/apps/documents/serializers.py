@@ -1,6 +1,7 @@
 from django.utils import timezone
 from rest_framework import serializers
 
+from .choices import DocumentReview
 from .validation import inspect_upload
 
 
@@ -24,6 +25,17 @@ class SignedLetterSerializer(UploadSerializer):
         if value < self.context['letter'].issued_on:
             raise serializers.ValidationError('The signed letter cannot be issued before the letter was generated.')
         return value
+
+
+class DocumentReviewSerializer(serializers.Serializer):
+    review_status = serializers.ChoiceField(choices=DocumentReview.choices)
+    note = serializers.CharField(required=False, allow_blank=True, max_length=500, default='')
+
+    def validate(self, attrs):
+        attrs['note'] = attrs['note'].strip()
+        if attrs['review_status'] == DocumentReview.NEEDS_CLARIFICATION and not attrs['note']:
+            raise serializers.ValidationError({'note': 'Say what is unclear, so the student knows what to fix.'})
+        return attrs
 
 
 def letter_info(letter, url, staff=False):

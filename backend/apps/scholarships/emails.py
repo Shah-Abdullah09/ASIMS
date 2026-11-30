@@ -5,8 +5,9 @@ import logging
 
 from django.core.mail import send_mail
 
+from apps.documents.choices import DocumentReview
+
 from .choices import ApplicationStatus as S
-from .choices import DocumentReview
 from .models import AwardLetter
 
 log = logging.getLogger(__name__)

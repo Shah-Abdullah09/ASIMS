@@ -1,5 +1,6 @@
 from django.db import transaction
 from django.db.models import Count, Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
@@ -16,7 +17,7 @@ from apps.accounts.models import PLACEMENT_ROLES, Role, User
 from apps.accounts.permissions import has_role
 from apps.audit.log import record
 from apps.audit.models import AuditAction
-from apps.documents.serializers import SignedLetterSerializer, UploadSerializer
+from apps.documents.serializers import DocumentReviewSerializer, SignedLetterSerializer, UploadSerializer
 from apps.documents.views import letter_response, private_file
 from apps.workflow.engine import WorkflowError
 from apps.workflow.serializers import ActionSerializer
@@ -25,7 +26,7 @@ from apps.workflow.views import run_action, workflow_error
 from .access import STAFF_ROLES, can_open, visible_internships
 from .alerts import signed_letter_ready
 from .choices import DocumentKind, InternshipStatus, ReviewStatus
-from .letters import issue_recommendation_letter
+from .letters import issue_recommendation_letter, render_completion_summary
 from .models import Company, FinalDeadline, Internship, InternshipDocument, RecommendationLetter
 from .progress import review_entry, save_entry, store_document
 from .serializers import (ActivityLogEntrySerializer, AssignSupervisorSerializer, CompanySerializer,
@@ -95,6 +96,14 @@ class StudentInternshipViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, m
         serializer.is_valid(raise_exception=True)
         if error := run_action(RUNNER, self.get_object().pk, 'submit_final', request.user, request,
                                remarks=serializer.validated_data['remarks']):
+            return error
+        return Response(self.get_serializer(self.get_object()).data)
+
+    @action(detail=True, methods=['post'], url_path='resubmit-documents')
+    def resubmit_documents(self, request, pk=None):
+        """Send the corrected documents back to the Placement Office."""
+        if error := run_action(RUNNER, self.get_object().pk, 'resubmit_documents', request.user, request,
+                               remarks='Documents corrected.'):
             return error
         return Response(self.get_serializer(self.get_object()).data)
 
@@ -250,12 +259,12 @@ class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
 
     # ---------- the Faculty Supervisor's evaluation ----------
 
-    def _evaluating(self):
+    def _evaluating(self, stages=(InternshipStatus.FACULTY_REVIEW,)):
         """The internship, while its own Faculty Supervisor evaluates the final work."""
         internship = self.get_object()
         if internship.supervisor_id != self.request.user.pk:
             raise PermissionDenied('Only the Faculty Supervisor of this internship evaluates it.')
-        if internship.status != InternshipStatus.FACULTY_REVIEW:
+        if internship.status not in stages:
             raise ValidationError({'detail': 'The evaluation is entered once the student has submitted the final '
                                              'work.'})
         return internship
@@ -274,12 +283,49 @@ class StaffInternshipViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
 
     @action(detail=True, methods=['post'], url_path='form-c', parser_classes=[MultiPartParser, FormParser])
     def form_c(self, request, pk=None):
-        """Upload the signed Form C the site supervisor sent (a new file replaces the old one)."""
-        internship = self._evaluating()
+        """Upload the signed Form C the site supervisor sent (a new file replaces the old one); also when the
+        Placement Office asks for a clearer copy."""
+        internship = self._evaluating((InternshipStatus.FACULTY_REVIEW, InternshipStatus.DOCUMENTS_INCOMPLETE))
         serializer = UploadSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         store_document(internship, DocumentKind.FORM_C, serializer, request)
         return Response(self.get_serializer(self.get_object()).data)
+
+
+    @action(detail=True, methods=['post'], url_path=r'documents/(?P<doc_id>\d+)/review')
+    def review_document(self, request, pk=None, doc_id=None):
+        """Placement's final check of one document: Verified, or Needs clarification with a note."""
+        internship = self.get_object()
+        if request.user.role not in PLACEMENT_ROLES:
+            raise PermissionDenied('Only the Placement Office verifies the documents.')
+        if internship.status != InternshipStatus.PLACEMENT_VERIFICATION:
+            raise ValidationError({'detail': 'Documents are verified while the internship is with the Placement '
+                                             'Office for final verification.'})
+        serializer = DocumentReviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        doc = get_object_or_404(internship.documents, pk=doc_id)
+        doc.review(serializer.validated_data['review_status'], serializer.validated_data['note'], request.user)
+        record(AuditAction.DOCUMENT_REVIEWED, request=request, target=doc, internship=internship.pk, kind=doc.kind,
+               review_status=doc.review_status, note=doc.review_note)
+        return Response(self.get_serializer(self.get_object()).data)
+
+
+class SummaryDownloadView(APIView):
+    """The completion summary of a completed internship, for its student or staff who can open it."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={(200, 'application/pdf'): OpenApiTypes.BINARY})
+    def get(self, request, internship_id):
+        internship = get_object_or_404(
+            Internship.objects.select_related('student__department', 'company', 'program', 'supervisor', 'evaluation'),
+            pk=internship_id, status=InternshipStatus.COMPLETED)
+        if not can_open(request.user, internship):
+            raise NotFound()
+        response = HttpResponse(render_completion_summary(internship), content_type='application/pdf')
+        response['Content-Disposition'] = f'inline; filename="internship-summary-{internship.pk}.pdf"'
+        response['Cache-Control'] = 'private, no-store'
+        return response
 
 
 class LetterDownloadView(APIView):

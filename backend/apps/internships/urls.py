@@ -13,5 +13,6 @@ urlpatterns = [
     path('internships/supervisors/', views.SupervisorListView.as_view(), name='internship-supervisors'),
     path('internships/letters/<int:internship_id>/', views.LetterDownloadView.as_view(), name='internship-letter'),
     path('internships/documents/<int:doc_id>/', views.DocumentDownloadView.as_view(), name='internship-document'),
+    path('internships/summary/<int:internship_id>/', views.SummaryDownloadView.as_view(), name='internship-summary'),
     path('', include(router.urls)),
 ]

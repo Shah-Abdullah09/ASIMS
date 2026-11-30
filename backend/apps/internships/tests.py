@@ -284,7 +284,8 @@ PDF = b'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF'
 
 
 def pdf_text(response):
-    return PdfReader(BytesIO(b''.join(response.streaming_content))).pages[0].extract_text()
+    content = b''.join(response.streaming_content) if response.streaming else response.content
+    return PdfReader(BytesIO(content)).pages[0].extract_text()
 
 
 def test_approval_generates_the_letter_to_the_company(api, people, approved):
@@ -653,7 +654,7 @@ EVALUATION = {'form_c_ratings': [4] * 9, 'log_marks': '18', 'final_report_marks'
 def submitted_final(api, people, started):
     """The student has written everything, uploaded the final documents and submitted the final work."""
     write_all(api, started)
-    for kind in ('final_report', 'completion_certificate'):
+    for kind in ('acceptance_letter', 'final_report', 'completion_certificate'):
         api.post(f'{REQUESTS}{started}/documents/', {'kind': kind, 'file': upload(f'{kind}.pdf')})
     response = api.post(f'{REQUESTS}{started}/submit-final/', format='json')
     assert response.json()['status'] == 'faculty_review'
@@ -730,3 +731,75 @@ def test_dic_verifies_or_returns(api, people, evaluated, action, stage):
     assert detail['evaluation']['grade'] == 'A-'  # the DIC sees the grade it verifies
     moved = api.post(f'{REVIEW}{evaluated}/actions/', {'action': action, 'remarks': 'Checked.'}, format='json')
     assert moved.json()['status'] == stage
+
+
+
+# ---------- Placement final verification and completion ----------
+
+@pytest.fixture
+def at_placement(api, people, evaluated):
+    """The DIC has verified the record; the api is logged in as the Placement Officer."""
+    auth_as(api, people['dic'])
+    api.post(f'{REVIEW}{evaluated}/actions/', {'action': 'verify'}, format='json')
+    auth_as(api, people['placement'])
+    return evaluated
+
+
+def documents(api, internship_id):
+    return {d['kind']: d for d in api.get(f'{REVIEW}{internship_id}/').json()['documents']}
+
+
+def review(api, internship_id, doc, status='verified', note=''):
+    return api.post(f'{REVIEW}{internship_id}/documents/{doc["id"]}/review/', {'review_status': status, 'note': note},
+                    format='json')
+
+
+def test_placement_completes_only_with_every_document_verified(api, people, at_placement):
+    docs = documents(api, at_placement)
+    assert sorted(docs) == ['acceptance_letter', 'completion_certificate', 'final_report', 'form_c', 'joining_form']
+    assert review(api, at_placement, docs['form_c'], 'needs_clarification').status_code == 400  # needs a note
+    for doc in list(docs.values())[:-1]:
+        review(api, at_placement, doc)
+    early = api.post(f'{REVIEW}{at_placement}/actions/', {'action': 'complete'}, format='json')
+    assert early.status_code == 400 and early.json()['action'][1].endswith('not verified yet.')
+    auth_as(api, people['dic'])
+    assert review(api, at_placement, docs['form_c']).status_code == 403
+
+
+def test_a_document_to_fix_goes_to_the_student_and_comes_straight_back(api, people, at_placement,
+                                                                      django_capture_on_commit_callbacks):
+    docs = documents(api, at_placement)
+    review(api, at_placement, docs['completion_certificate'], 'needs_clarification', 'The stamp is not readable.')
+    with django_capture_on_commit_callbacks(execute=True):
+        returned = api.post(f'{REVIEW}{at_placement}/actions/', {'action': 'return_documents',
+                                                                 'remarks': 'Upload a clear certificate.'},
+                            format='json')
+    assert returned.json()['status'] == 'documents_incomplete'
+    assert any(m.subject.endswith('needs some documents corrected') for m in mail.outbox)
+
+    auth_as(api, people['student'])
+    assert api.post(f'{REQUESTS}{at_placement}/resubmit-documents/', format='json').status_code == 400
+    api.post(f'{REQUESTS}{at_placement}/documents/', {'kind': 'completion_certificate', 'file': upload('clear.pdf')})
+    back = api.post(f'{REQUESTS}{at_placement}/resubmit-documents/', format='json').json()
+    assert back['status'] == 'placement_verification'  # straight back to Placement, not through the supervisor
+    assert next(d for d in back['documents'] if d['kind'] == 'completion_certificate')['review_status'] == ''
+
+
+def test_completed_internship_shows_the_grade_and_the_summary(api, people, at_placement):
+    for doc in documents(api, at_placement).values():
+        review(api, at_placement, doc)
+    completed = api.post(f'{REVIEW}{at_placement}/actions/', {'action': 'complete'}, format='json')
+    assert completed.json()['status'] == 'completed'
+
+    auth_as(api, people['student'])
+    mine = api.get(f'{REQUESTS}{at_placement}/').json()
+    assert (mine['evaluation']['total'], mine['evaluation']['grade']) == ('84.0', 'A-')
+    text = pdf_text(api.get(mine['summary_url']))
+    for expected in ['INTERNSHIP COMPLETION SUMMARY', 'Systems Ltd', 'Mr Bilal Ahmed', '84.0 / 100', 'A-',
+                     '24.0 / 30 (ratings 36 / 45)', 'Evaluated by Faculty_Supervisor']:
+        assert expected in text, expected
+    auth_as(api, people['other_student'])
+    assert api.get(mine['summary_url']).status_code == 404
+    auth_as(api, people['student'])
+    assert api.post(REQUESTS, {}, format='json').status_code == 201  # a new internship after completing one
+

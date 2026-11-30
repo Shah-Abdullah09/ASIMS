@@ -33,7 +33,8 @@ class InternshipDocumentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = InternshipDocument
-        fields = ['id', 'kind', 'kind_label', 'original_name', 'content_type', 'size', 'uploaded_at', 'download_url']
+        fields = ['id', 'kind', 'kind_label', 'original_name', 'content_type', 'size', 'uploaded_at', 'download_url',
+                  'review_status', 'review_note', 'reviewed_at']
 
     def get_download_url(self, obj) -> str:
         return f'/api/v1/internships/documents/{obj.pk}/'
@@ -142,6 +143,7 @@ class InternshipSerializer(serializers.ModelSerializer):
     progress_weeks = serializers.ListField(child=serializers.IntegerField(), read_only=True)
     schedule = serializers.SerializerMethodField()
     evaluation = serializers.SerializerMethodField()
+    summary_url = serializers.SerializerMethodField()
     status_history = InternshipStatusChangeSerializer(many=True, read_only=True)
 
     class Meta:
@@ -150,7 +152,7 @@ class InternshipSerializer(serializers.ModelSerializer):
                   'company_detail', 'start_date', 'duration_weeks', 'end_date', 'mode', 'supervisor_name',
                   'supervisor_email', 'site_supervisor_name', 'site_supervisor_designation', 'site_supervisor_email',
                   'site_supervisor_phone', 'letter', 'documents', 'activity_log', 'progress_reports', 'progress_weeks',
-                  'schedule', 'evaluation', 'submitted_at', 'status_history']
+                  'schedule', 'evaluation', 'summary_url', 'submitted_at', 'status_history']
         read_only_fields = ['status', 'submitted_at', 'site_supervisor_name', 'site_supervisor_designation',
                             'site_supervisor_email', 'site_supervisor_phone']
 
@@ -162,6 +164,10 @@ class InternshipSerializer(serializers.ModelSerializer):
         if evaluation is None or not (self.staff_view or obj.status == InternshipStatus.COMPLETED):
             return None
         return EvaluationSerializer(evaluation).data
+
+    def get_summary_url(self, obj) -> str | None:
+        """The completion summary PDF, once the internship is completed."""
+        return f'/api/v1/internships/summary/{obj.pk}/' if obj.status == InternshipStatus.COMPLETED else None
 
     def get_schedule(self, obj) -> list[dict]:
         """Due dates of the log, the progress reports and the final documents, once the internship has started."""

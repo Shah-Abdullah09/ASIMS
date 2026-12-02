@@ -36,7 +36,7 @@ function WorkPanel({ title, data, queue, open }) {
 }
 
 function ScholarshipCard({ data }) {
-  if (!data) return null
+  if (!data || !('application' in data)) return null
   const app = data.application
   const editable = app && ['draft', 'returned'].includes(app.status)
   return (
@@ -62,7 +62,7 @@ function ScholarshipCard({ data }) {
 }
 
 function InternshipCard({ data }) {
-  if (!data) return null
+  if (!data || !('internship' in data)) return null
   const mine = data.internship
   return (
     <section className="panel summary-card" aria-label="Your internship">
@@ -91,7 +91,7 @@ function InternshipCard({ data }) {
 /** The newest unread notifications. */
 function RecentNotifications() {
   const data = useSummary('/notifications/?unread=true')
-  if (!data) return null
+  if (!Array.isArray(data?.results)) return null
   const notes = data.results.slice(0, 5)
   return (
     <section className="panel" aria-labelledby="recent-title">

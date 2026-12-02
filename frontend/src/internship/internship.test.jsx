@@ -422,7 +422,8 @@ test('the DIC dashboard shows the work waiting, each linking to its queue', asyn
 test('the student dashboard shows the current internship and what is overdue', async () => {
   mockApi([['GET', '/internships/dashboard/', () => ({ internship: { id: 9, reference: 'INT-2026-0009',
     status: 'in_progress', status_label: 'Internship in progress', company: 'Systems Ltd', supervisor: 'Dr Faculty',
-    start_date: '2026-07-01', end_date: '2026-08-26', overdue: 2 } })]])
+    start_date: '2026-07-01', end_date: '2026-08-26', overdue: 2 } })],
+  ['GET', '/scholarships/dashboard/', () => ({ application: null })]])
   renderAt('/dashboard')
   const mine = await screen.findByRole('region', { name: 'Your internship' }, { timeout: 4000 })
   expect(mine).toHaveTextContent('INT-2026-0009 Internship in progress')
@@ -430,7 +431,7 @@ test('the student dashboard shows the current internship and what is overdue', a
   expect(mine).toHaveTextContent('2 item(s) overdue')
   expect(within(mine).getByRole('link', { name: 'Open internship' })).toHaveAttribute('href', '/internships/9')
   // no scholarship application yet
-  expect(screen.getByRole('region', { name: 'Your scholarship' })).toHaveTextContent('not applied')
+  expect(await screen.findByRole('region', { name: 'Your scholarship' })).toHaveTextContent('not applied')
 })
 
 

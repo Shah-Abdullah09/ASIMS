@@ -1,6 +1,7 @@
 ﻿import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'
+import AuthCard from './AuthCard.jsx'
 
 export default function Register() {
   const [departments, setDepartments] = useState([])
@@ -41,17 +42,15 @@ export default function Register() {
 
   if (done) {
     return (
-      <main>
-        <h1>Check your email</h1>
-        <p>{done}</p>
-        <Link to="/login">Back to login</Link>
-      </main>
+      <AuthCard title="Check your email" links={<Link to="/login">Back to login</Link>}>
+        <p role="status">{done}</p>
+      </AuthCard>
     )
   }
 
   return (
-    <main>
-      <h1>Student Registration</h1>
+    <AuthCard title="Student Registration" subtitle="Create your ASIMS account with your university email."
+      links={<span>Already registered? <Link to="/login">Log in</Link></span>}>
       <form onSubmit={onSubmit}>
         <label>
           Full name
@@ -88,9 +87,6 @@ export default function Register() {
         {error && <p role="alert">{error}</p>}
         <button type="submit">Register</button>
       </form>
-      <p>
-        Already registered? <Link to="/login">Log in</Link>
-      </p>
-    </main>
+    </AuthCard>
   )
 }

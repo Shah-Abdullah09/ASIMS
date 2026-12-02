@@ -68,5 +68,5 @@ test('mark all as read and switch email copies off', async () => {
   await userEvent.click(toggle)
   expect(await screen.findByRole('status')).toHaveTextContent('Email copies are off')
   expect(calls.find((c) => c.method === 'PATCH').body).toEqual({ email_notifications: false })
-  expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(2)
+  expect(within(within(screen.getByRole('main')).getByRole('list')).getAllByRole('listitem')).toHaveLength(2)
 })

@@ -1,9 +1,14 @@
-/** Headline figures as tiles: [[label, value], ...]. */
-export function StatTiles({ tiles }) {
+import { Link } from 'react-router-dom'
+
+/** Headline figures as tiles: [[label, value, link?], ...]; a tile with a link opens the matching list. */
+export function StatTiles({ tiles, label = 'Headline figures' }) {
   return (
-    <ul className="stat-tiles" aria-label="Headline figures">
-      {tiles.map(([label, value]) => (
-        <li key={label} className="stat-tile"><span className="stat-value">{value}</span><span className="stat-label">{label}</span></li>
+    <ul className="stat-tiles" aria-label={label}>
+      {tiles.map(([name, value, to]) => (
+        <li key={name} className="stat-tile">
+          <span className="stat-value">{value}</span>
+          <span className="stat-label">{to ? <Link to={to}>{name}</Link> : name}</span>
+        </li>
       ))}
     </ul>
   )

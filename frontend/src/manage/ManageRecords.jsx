@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'
 import { day, todayIso, when } from '../common/dates.js'
-import ManageNav from './ManageNav.jsx'
 
 const messages = (err) => (err?.data && typeof err.data === 'object'
   ? Object.values(err.data).flat().join(' ') : err.message)
@@ -12,7 +11,6 @@ function Page({ title, children }) {
     <main className="sch-page">
       <p className="crumbs"><Link to="/dashboard">Dashboard</Link> / Manage</p>
       <h1>{title}</h1>
-      <ManageNav />
       {children}
     </main>
   )

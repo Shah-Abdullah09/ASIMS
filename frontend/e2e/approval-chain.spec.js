@@ -2,14 +2,14 @@
 // of every screen in e2e/screenshots/ (look through them instead of clicking everything by hand).
 // The data comes from the backend's seed_e2e command: application 1 (Ali Khan) waits at Placement verification.
 import { expect, test } from '@playwright/test'
-import { act, login, screenshots } from './helpers.js'
+import { act, login, menu, screenshots } from './helpers.js'
 
 const PDF = { name: 'bank-statement-full.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') }
 const BANK = '6. Bank Statement(s) - Last Six Months'
 const shot = screenshots()
 
 async function openCase(page, queueLink) {
-  await page.getByRole('link', { name: queueLink }).click()
+  await menu(page, queueLink)
   await page.getByRole('link', { name: 'Ali Khan' }).click()
   await expect(page.getByRole('heading', { name: 'Ali Khan', level: 1 })).toBeVisible()
 }
@@ -23,7 +23,7 @@ test('a scholarship case goes through the whole approval chain', async ({ page }
   // ---------- 1. Placement checks the files, flags a section and returns the case ----------
   await login(page, 'placement@e2e.test')
   await shot(page, 'placement-dashboard')
-  await page.getByRole('link', { name: 'My work: Scholarship applications' }).click()
+  await menu(page, 'Scholarship applications')
   await expect(page.getByRole('link', { name: 'Ali Khan' })).toBeVisible()
   await shot(page, 'placement-queue')
   await page.getByRole('link', { name: 'Ali Khan' }).click()
@@ -62,7 +62,7 @@ test('a scholarship case goes through the whole approval chain', async ({ page }
   await expect(page.getByRole('button', { name: /was returned to you for corrections/ })).toBeVisible()
   await shot(page, 'student-notifications')
   await page.goto('/dashboard')
-  await page.getByRole('link', { name: 'Scholarship applications' }).click()
+  await menu(page, 'Scholarships')
   await shot(page, 'student-home-make-corrections')
   await page.getByRole('link', { name: 'Make corrections' }).click()
   const banner = page.getByRole('region', { name: 'Returned for corrections' })
@@ -95,7 +95,7 @@ test('a scholarship case goes through the whole approval chain', async ({ page }
 
   // ---------- 3. Placement verifies every file, receives Form 2 and sends the case to the DAC ----------
   await login(page, 'placement@e2e.test')
-  await openCase(page, 'My work: Scholarship applications')
+  await openCase(page, 'Scholarship applications')
   const verifyButtons = page.locator('.file-review').getByRole('button', { name: 'Verified' })
   while (await verifyButtons.count() > 0) {
     const before = await verifyButtons.count()
@@ -110,7 +110,7 @@ test('a scholarship case goes through the whole approval chain', async ({ page }
 
   // ---------- 4. The DAC interviews and shortlists ----------
   await login(page, 'dac@e2e.test')
-  await openCase(page, 'My work: DAC review queue')
+  await openCase(page, 'DAC review queue')
   const interview = page.getByRole('form', { name: 'DAC interview' })
   await interview.getByLabel('Interview remarks').fill('Father is a clerk with five dependants; need is genuine.')
   await interview.getByRole('button', { name: 'Save interview' }).click()
@@ -122,14 +122,14 @@ test('a scholarship case goes through the whole approval chain', async ({ page }
 
   // ---------- 5. Placement forwards all shortlisted cases ----------
   await login(page, 'placement@e2e.test')
-  await page.getByRole('link', { name: 'My work: Scholarship applications' }).click()
+  await menu(page, 'Scholarship applications')
   await page.getByRole('button', { name: 'Forward all shortlisted to the Director' }).click()
   await expect(page.getByText('Forwarded 1 case to the Director.')).toBeVisible()
   await shot(page, 'placement-forwarded')
 
   // ---------- 6. Director (changes the percentage), Registrar and VC approve ----------
-  for (const [email, queue, percentage] of [['director@e2e.test', 'My work: Director review queue', 50],
-    ['registrar@e2e.test', 'My work: Registrar review queue'], ['vc@e2e.test', 'My work: VC review queue']]) {
+  for (const [email, queue, percentage] of [['director@e2e.test', 'Director review queue', 50],
+    ['registrar@e2e.test', 'Registrar review queue'], ['vc@e2e.test', 'VC review queue']]) {
     await login(page, email)
     await openCase(page, queue)
     await expect(page.getByRole('region', { name: 'DAC interview' })).toContainText('five dependants')
@@ -148,7 +148,7 @@ test('a scholarship case goes through the whole approval chain', async ({ page }
 
   // ---------- 8. Placement records the signed award letter with its scan ----------
   await login(page, 'placement@e2e.test')
-  await openCase(page, 'My work: Scholarship applications')
+  await openCase(page, 'Scholarship applications')
   const letter = page.getByRole('region', { name: 'Award letter' })
   await expect(letter).toContainText('ASIMS/NBFG/Fall-26/0001')
   await letter.getByLabel(/Scan of the signed letter/).setInputFiles({ ...PDF, name: 'signed-award-letter.pdf' })
@@ -158,7 +158,7 @@ test('a scholarship case goes through the whole approval chain', async ({ page }
 
   // ---------- 9. Finance records the fee adjustment and completes the case ----------
   await login(page, 'finance@e2e.test')
-  await openCase(page, 'My work: Fee adjustment queue')
+  await openCase(page, 'Fee adjustment queue')
   const fee = page.getByRole('form', { name: 'Fee adjustment' })
   await fee.getByLabel('Semester tuition fee (Rs)').fill('150000')
   await fee.getByLabel('Fee voucher / challan number').fill('CH-2026-0001')
@@ -183,7 +183,7 @@ test('a scholarship case goes through the whole approval chain', async ({ page }
 
   // ---------- 11. The Administrator: reports, a new staff account, the audit log ----------
   await login(page, 'admin@e2e.test')
-  await page.getByRole('link', { name: 'Scholarship reports' }).click()
+  await menu(page, 'Scholarship reports')
   const tiles = page.getByRole('list', { name: 'Headline figures' })
   await expect(tiles).toContainText('Rs. 75,000')
   await shot(page, 'admin-reports')
@@ -196,7 +196,7 @@ test('a scholarship case goes through the whole approval chain', async ({ page }
   await add.getByRole('button', { name: 'Add account' }).click()
   await expect(page.getByText(/invitation to set a password was emailed to dic@e2e.test/)).toBeVisible()
   await shot(page, 'admin-users')
-  await page.getByRole('link', { name: 'Audit log' }).click()
+  await menu(page, 'Audit log')
   await expect(page.getByRole('cell', { name: 'Fee adjustment recorded' }).first()).toBeVisible()
   await shot(page, 'admin-audit-log')
 })

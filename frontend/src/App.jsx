@@ -1,7 +1,6 @@
-import { Link, Navigate, Route, Routes } from 'react-router-dom'
-import logo from './assets/au-logo.png'
+import { Navigate, Route, Routes } from 'react-router-dom'
+import AppShell from './AppShell.jsx'
 import { useAuth } from './AuthContext.jsx'
-import NotificationBell from './notifications/NotificationBell.jsx'
 import NotificationsPage from './notifications/NotificationsPage.jsx'
 import { AuditLogPage, ManageCycles, ManageDeadlines, ManageDepartments, ManagePrograms } from './manage/ManageRecords.jsx'
 import Companies from './internship/Companies.jsx'
@@ -32,34 +31,15 @@ import { PLACEMENT, REPORT_ROLES, STAFF } from './review/roles.js'
 /** Only signed-in users; with `role`, only that role (or one of a list of roles). */
 function RequireAuth({ children, role }) {
   const { user, loading } = useAuth()
-  if (loading) return <p>Loading...</p>
+  if (loading) return <p className="loading">Loading...</p>
   if (!user) return <Navigate to="/login" replace />
   if (role && ![].concat(role).includes(user.role)) return <Navigate to="/dashboard" replace />
   return children
 }
 
-/** University logo and name on every page; the signed-in person's name on the right. */
-function AppHeader() {
-  const { user } = useAuth()
-  return (
-    <header className="app-header">
-      <Link className="brand-link" to={user ? '/dashboard' : '/login'}>
-        <img className="brand-logo" src={logo} alt="Air University" />
-        <span>
-          <span className="brand-name">ASIMS</span><br />
-          <span className="brand-sub">Air University Multan · Scholarship and Internship Management</span>
-        </span>
-      </Link>
-      {user && <span className="header-user">{user.full_name}</span>}
-      {user && <NotificationBell />}
-    </header>
-  )
-}
-
 export default function App() {
   return (
-    <>
-      <AppHeader />
+    <AppShell>
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
@@ -94,6 +74,6 @@ export default function App() {
         <Route path="/review/:id" element={<RequireAuth role={STAFF}><ReviewDetail /></RequireAuth>} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
-    </>
+    </AppShell>
   )
 }

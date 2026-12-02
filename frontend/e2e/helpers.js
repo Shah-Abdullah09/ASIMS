@@ -28,6 +28,11 @@ export async function login(page, email) {
   await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible({ timeout: 30_000 })
 }
 
+/** Open a page from the sidebar menu by its exact name. */
+export async function menu(page, name) {
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true }).click()
+}
+
 /** Choose an action in the Decision box, with optional remarks and scholarship percentage, and take it. */
 export async function act(page, action, { remarks = '', percentage } = {}) {
   const panel = page.getByRole('form', { name: 'Decision' })

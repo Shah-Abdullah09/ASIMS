@@ -2,7 +2,7 @@
 // screen in e2e/screenshots/internship/. The seed (seed_e2e) gives the student Ali Khan, enrolled in BS Computer
 // Science, a DIC and a Faculty Supervisor of Computer Science; the request is made from scratch here.
 import { expect, test } from '@playwright/test'
-import { act, login, screenshots } from './helpers.js'
+import { act, login, menu, screenshots } from './helpers.js'
 
 const SCAN = { name: 'signed-recommendation.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') }
 const REQUEST = /INT-\d{4}-0001/
@@ -12,7 +12,7 @@ const shot = screenshots('internship/')
 const summary = (page, title) => page.locator('summary').filter({ has: page.getByText(title, { exact: true }) })
 
 async function openRequest(page) {
-  await page.getByRole('link', { name: 'Internship requests' }).click()
+  await menu(page, 'Internship requests')
   await page.getByRole('link', { name: REQUEST }).click()
   await expect(page.getByRole('heading', { name: 'Ali Khan', level: 1 })).toBeVisible()
 }
@@ -20,7 +20,7 @@ async function openRequest(page) {
 test('an internship goes from the request to completion', async ({ page }) => {
   // ---------- 1. The student fills in the request, adds the company and submits it ----------
   await login(page, 'student@e2e.test')
-  await page.getByRole('link', { name: 'Internship', exact: true }).click()
+  await menu(page, 'Internship')
   await page.getByRole('button', { name: 'Start an internship request' }).click()
   const form = page.getByRole('form', { name: 'Internship request' })
   await expect(form.getByLabel(/^Program/)).toHaveValue(/\d+/) // prefilled from the profile
@@ -46,7 +46,7 @@ test('an internship goes from the request to completion', async ({ page }) => {
   // ---------- 2. The DIC returns it for a correction ----------
   await login(page, 'dic.cs@e2e.test')
   await shot(page, 'dic-dashboard')
-  await page.getByRole('link', { name: 'Internship requests' }).click()
+  await menu(page, 'Internship requests')
   await shot(page, 'dic-queue')
   await page.getByRole('link', { name: REQUEST }).click()
   await shot(page, 'dic-request')
@@ -55,7 +55,7 @@ test('an internship goes from the request to completion', async ({ page }) => {
 
   // ---------- 3. The student corrects the date and submits again ----------
   await login(page, 'student@e2e.test')
-  await page.getByRole('link', { name: 'Internship', exact: true }).click()
+  await menu(page, 'Internship')
   await page.getByRole('link', { name: 'Make corrections' }).click()
   await expect(page.getByText(/starts a week later/)).toBeVisible()
   await shot(page, 'student-returned')
@@ -93,7 +93,7 @@ test('an internship goes from the request to completion', async ({ page }) => {
 
   // ---------- 6. The student sees the letter and the supervisor; the supervisor is told ----------
   await login(page, 'student@e2e.test')
-  await page.getByRole('link', { name: 'Internship', exact: true }).click()
+  await menu(page, 'Internship')
   await page.getByRole('link', { name: 'View status' }).click()
   await expect(page.getByText('Supervisor assigned', { exact: true }).first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Download signed letter' })).toBeVisible()
@@ -140,7 +140,7 @@ test('an internship goes from the request to completion', async ({ page }) => {
 
   // ---------- 9. The Faculty Supervisor reviews: week 1 needs revision, progress report 1 accepted ----------
   await page.goto('/dashboard')
-  await page.getByRole('link', { name: 'Internship requests' }).click()
+  await menu(page, 'Internship requests')
   await expect(page.getByRole('link', { name: REQUEST })).toBeVisible()
   await shot(page, 'supervisor-queue')
   await page.getByRole('link', { name: REQUEST }).click()
@@ -154,7 +154,7 @@ test('an internship goes from the request to completion', async ({ page }) => {
 
   // ---------- 10. The student revises week 1, writes the rest, uploads the final documents and submits ----------
   await login(page, 'student@e2e.test')
-  await page.getByRole('link', { name: 'Internship', exact: true }).click()
+  await menu(page, 'Internship')
   await page.getByRole('link', { name: 'View status' }).click()
   const revise = page.getByRole('form', { name: 'Week 1' })
   await revise.getByLabel(/Tasks performed/).fill('Induction; set up Git, Docker and the Python environment.')
@@ -189,7 +189,7 @@ test('an internship goes from the request to completion', async ({ page }) => {
 
   // ---------- 11. The Faculty Supervisor accepts the work, enters Form C and the marks, and grades ----------
   await login(page, 'supervisor@e2e.test')
-  await page.getByRole('link', { name: 'Internship requests' }).click()
+  await menu(page, 'Internship requests')
   await page.getByRole('link', { name: REQUEST }).click()
   const waiting = page.getByRole('group', { name: /^Review / })
   await expect(waiting).toHaveCount(10) // weeks 1 (revised) to 8 and progress reports 2 and 3
@@ -231,7 +231,7 @@ test('an internship goes from the request to completion', async ({ page }) => {
 
   // ---------- 13. The student sees the result ----------
   await login(page, 'student@e2e.test')
-  await page.getByRole('link', { name: 'Internship', exact: true }).click()
+  await menu(page, 'Internship')
   await page.getByRole('link', { name: 'View status' }).click()
   const result = page.getByRole('region', { name: 'Result' })
   await expect(result.getByText('84.0 / 100')).toBeVisible()
@@ -243,7 +243,7 @@ test('an internship goes from the request to completion', async ({ page }) => {
   await login(page, 'placement@e2e.test')
   await expect(page.getByRole('list', { name: 'Internship work' })).toBeVisible()
   await shot(page, 'placement-dashboard')
-  await page.getByRole('link', { name: 'Internship reports' }).click()
+  await menu(page, 'Internship reports')
   await expect(page.getByRole('region', { name: 'Grades of completed internships' }).getByText('A-')).toBeVisible()
   await expect(page.getByText('84.0 / 100')).toBeVisible()
   await shot(page, 'placement-reports')

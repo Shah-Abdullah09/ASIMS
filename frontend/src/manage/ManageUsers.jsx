@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'
 import { DEPARTMENT_ROLES, ROLE_LABELS } from '../roles.js'
-import ManageNav from './ManageNav.jsx'
 
 const fieldErrors = (err) => (err?.data && typeof err.data === 'object'
   ? Object.fromEntries(Object.entries(err.data).map(([k, v]) => [k, [].concat(v).join(' ')]))
@@ -144,7 +143,6 @@ export default function ManageUsers() {
     <main className="sch-page">
       <p className="crumbs"><Link to="/dashboard">Dashboard</Link> / Manage</p>
       <h1>Users</h1>
-      <ManageNav />
 
       <form className="decision-panel manage-form" onSubmit={create} aria-label="Add a staff account" noValidate>
         <h2>Add a staff account</h2>

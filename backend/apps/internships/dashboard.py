@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.models import PLACEMENT_ROLES, Role
 from apps.documents.choices import DocumentReview
+from apps.workflow.dashboard import tile
 
 from .access import visible_internships
 from .choices import CLOSED
@@ -14,11 +15,6 @@ from .choices import InternshipStatus as S
 from .deadlines import overdue
 from .models import InternshipDocument
 from .progress import to_review
-
-
-def tile(label, count, status=''):
-    """One figure; `status` filters the staff queue it links to."""
-    return {'label': label, 'count': count, 'status': status}
 
 
 def staff_tiles(user):
@@ -58,6 +54,9 @@ def student_summary(user):
         return None
     return {'id': internship.pk, 'reference': internship.reference, 'status': internship.status,
             'status_label': internship.get_status_display(),
+            'company': internship.company.name if internship.company else '',
+            'supervisor': internship.supervisor.full_name if internship.supervisor else '',
+            'start_date': internship.start_date, 'end_date': internship.end_date,
             'overdue': len(overdue(internship)) if internship.status == S.IN_PROGRESS else 0}
 
 

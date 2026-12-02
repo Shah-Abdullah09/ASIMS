@@ -13,7 +13,8 @@
   border: 1px solid var(--border); font-size: 12px; }
 .badge-warn { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); }
 
-.step-body { min-width: 0; }
+.step-body { min-width: 0; padding: 4px 24px 20px; }
+@media (max-width: 600px) { .step-body { padding: 4px 14px 16px; } }
 
 /* totals and calculation */
 .totals { margin: 12px 0; border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; }

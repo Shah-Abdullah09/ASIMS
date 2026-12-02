@@ -42,6 +42,10 @@ function renderAt(path) {
   return render(<MemoryRouter initialEntries={[path]}><AuthProvider><App /></AuthProvider></MemoryRouter>)
 }
 
+/** A link in the sidebar menu, once the signed-in user has loaded. */
+const menuLink = async (name) => within(await screen.findByRole('navigation', { name: 'Main' }, { timeout: 4000 }))
+  .getByRole('link', { name })
+
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
 
@@ -152,7 +156,7 @@ test('the DIC sees the queue and forwards a request', async () => {
     ['POST', '/internships/review/requests/9/actions/', () => ({ ...SUBMITTED, status: 'placement_approval', available_actions: [] })],
   ], DIC)
   renderAt('/dashboard')
-  await userEvent.click(await screen.findByRole('link', { name: 'Internship requests' }, { timeout: 4000 }))
+  await userEvent.click(await menuLink('Internship requests'))
   await userEvent.click(await screen.findByRole('link', { name: 'INT-2026-0009' }))
   const decision = await screen.findByRole('form', { name: 'Decision' })
   expect(screen.getByText('Systems Ltd')).toBeInTheDocument()
@@ -293,7 +297,7 @@ test('the Faculty Supervisor sees their students and reviews the weekly log', as
         review_remarks: body.remarks, reviewed_by: 'Dr Amna' }] })],
   ], SUPERVISOR)
   renderAt('/dashboard')
-  await userEvent.click(await screen.findByRole('link', { name: 'Internship requests' }, { timeout: 4000 }))
+  await userEvent.click(await menuLink('Internship requests'))
   const row = (await screen.findByRole('link', { name: 'INT-2026-0009' })).closest('tr')
   expect(within(row).getByText('1')).toBeInTheDocument() // waiting for review
   await userEvent.click(within(row).getByRole('link', { name: 'INT-2026-0009' }))
@@ -396,7 +400,7 @@ test('Placement reads the internship report and downloads the CSV', async () => 
     by_company: [{ company: 'Systems Ltd', count: 2 }], grades: [{ grade: 'A-', count: 1 }] }
   mockApi([['GET', '/reports/internships/', () => report]], PLACEMENT)
   renderAt('/dashboard')
-  await userEvent.click(await screen.findByRole('link', { name: 'Internship reports' }, { timeout: 4000 }))
+  await userEvent.click(await menuLink('Internship reports'))
   expect(await screen.findByText('84.0 / 100')).toBeInTheDocument()
   expect(within(screen.getByRole('region', { name: 'Companies (top 10)' })).getByText('Systems Ltd')).toBeInTheDocument()
   expect(within(screen.getByRole('region', { name: 'Grades of completed internships' })).getByText('A-')).toBeInTheDocument()
@@ -417,10 +421,16 @@ test('the DIC dashboard shows the work waiting, each linking to its queue', asyn
 
 test('the student dashboard shows the current internship and what is overdue', async () => {
   mockApi([['GET', '/internships/dashboard/', () => ({ internship: { id: 9, reference: 'INT-2026-0009',
-    status: 'in_progress', status_label: 'Internship in progress', overdue: 2 } })]])
+    status: 'in_progress', status_label: 'Internship in progress', company: 'Systems Ltd', supervisor: 'Dr Faculty',
+    start_date: '2026-07-01', end_date: '2026-08-26', overdue: 2 } })]])
   renderAt('/dashboard')
-  const mine = await screen.findByLabelText('Your internship', {}, { timeout: 4000 })
-  expect(mine).toHaveTextContent('Internship INT-2026-0009: Internship in progress. 2 item(s) overdue.')
+  const mine = await screen.findByRole('region', { name: 'Your internship' }, { timeout: 4000 })
+  expect(mine).toHaveTextContent('INT-2026-0009 Internship in progress')
+  expect(mine).toHaveTextContent('Faculty SupervisorDr Faculty')
+  expect(mine).toHaveTextContent('2 item(s) overdue')
+  expect(within(mine).getByRole('link', { name: 'Open internship' })).toHaveAttribute('href', '/internships/9')
+  // no scholarship application yet
+  expect(screen.getByRole('region', { name: 'Your scholarship' })).toHaveTextContent('not applied')
 })
 
 

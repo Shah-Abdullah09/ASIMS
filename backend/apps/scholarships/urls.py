@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import reports, views
+from . import dashboard, reports, views
 
 router = DefaultRouter()
 router.register('scholarships/applications', views.StudentApplicationViewSet, basename='scholarship-applications')
@@ -9,6 +9,7 @@ router.register('scholarships/review/applications', views.StaffApplicationViewSe
 router.register('admin/cycles', views.CycleAdminViewSet, basename='admin-cycles')
 
 urlpatterns = [
+    path('scholarships/dashboard/', dashboard.DashboardView.as_view(), name='scholarship-dashboard'),
     path('scholarships/cycles/open/', views.OpenCycleListView.as_view(), name='open-cycles'),
     path('scholarships/cycles/', views.AllCycleListView.as_view(), name='all-cycles'),
     path('scholarships/documents/<int:doc_id>/download/', views.DocumentDownloadView.as_view(),

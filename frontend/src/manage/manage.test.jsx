@@ -68,7 +68,7 @@ test('the Administrator adds a staff account by invitation', async () => {
   expect(calls.find((c) => c.method === 'POST').body).toEqual({ email: 'dir@au.edu.pk', full_name: 'Dr Director',
     role: 'director', department: null })
   expect(screen.getByText('Sana Placement')).toBeInTheDocument()
-}, 15_000)
+})
 
 test('a user can be edited and sent a new invitation', async () => {
   mockApi([

@@ -13,5 +13,7 @@ export default defineConfig({
     setupFiles: './src/setupTests.js',
     globals: true,
     exclude: ['node_modules/**', 'e2e/**'],
+    // whole screens rendered in the app shell, typed into field by field: allow for a busy CI runner
+    testTimeout: 15_000,
   },
 })

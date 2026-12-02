@@ -17,6 +17,10 @@ the final work, the site supervisor's evaluation (Form C) and the grade; DIC ver
 final check of every document; the completion summary; printed and blank Forms C, D and E; dashboards for each role,
 internship reports with CSV export and company merging.
 
+**Interface:** one layout for every role: a sidebar showing only the pages the role may open (a drawer on tablets
+and phones), a top bar with notifications and the account menu, and a dashboard with the work waiting for the role
+in both modules. Light and dark themes follow the device setting; pages print without the navigation.
+
 ## Stack
 - Backend: Django 5 + Django REST Framework, JWT (SimpleJWT), PostgreSQL; ReportLab (letters as PDF);
   Tesseract through pytesseract and pypdf (document check)
@@ -30,7 +34,8 @@ internship reports with CSV export and company merging.
   reports), `internships` (request, companies, chain, recommendation letter, supervisor, documents, Forms D and E),
   `workflow` (shared approval engine and chain runner), `audit` (append-only audit log), `documents` (uploads,
   file checks, OCR, letterhead PDF), `notifications`
-- `frontend/` React app: `src/common/` (shared form fields, decision box, timeline, letter panel, styles),
+- `frontend/` React app: `src/AppShell.jsx` and `src/nav.js` (layout and role menu), `src/index.css` (design
+  tokens and layout), `src/common/` (shared form fields, decision box, timeline, letter panel, icons, page styles),
   `src/scholarship/`, `src/review/`, `src/internship/`, `src/manage/`; `frontend/e2e/` the Playwright tests
 - `.github/workflows/ci.yml` runs the backend, frontend and end-to-end tests on every push
 
@@ -61,8 +66,9 @@ cd frontend
 npm install
 npm run dev      # http://localhost:5173
 ```
-Tests: `npm test` (unit), `npm run e2e` (the scholarship and internship chains in Chrome on a throwaway database;
-screenshots in `frontend/e2e/screenshots/` and `frontend/e2e/screenshots/internship/`). On Windows run `npm test`
+Tests: `npm test` (unit), `npm run e2e` (the scholarship and internship chains and the main screens at phone size,
+in Chrome on a throwaway database; screenshots in `frontend/e2e/screenshots/` and its `internship/` and `mobile/`
+folders). On Windows run `npm test`
 from a path with an upper-case drive letter (`D:\...`): Vitest fails to start from `d:\...`.
 
 ## Accounts

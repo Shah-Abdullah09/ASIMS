@@ -56,7 +56,7 @@ export default function StaffQueue() {
         <button type="submit">Search</button>
       </form>
       {error && <p className="field-error" role="alert">{error}</p>}
-      {!data ? <p>Loading...</p> : data.results.length === 0 ? <p>No internship requests here.</p> : (
+      {!data ? <p className="loading">Loading...</p> : data.results.length === 0 ? <p className="empty">No internship requests here.</p> : (
         <>
           <div className="table-scroll">
             <table className="list-table">

@@ -33,7 +33,7 @@ export default function InternshipForm() {
   }, [id, user.department])
 
   if (loadError) return <main className="sch-page"><p className="field-error" role="alert">{loadError}</p></main>
-  if (!request) return <main className="sch-page"><p>Loading...</p></main>
+  if (!request) return <main className="sch-page"><p className="loading">Loading...</p></main>
 
   const returned = request.status === 'returned'
   const payload = () => ({ program: form.program ? Number(form.program) : null, semester: toNumber(form.semester),

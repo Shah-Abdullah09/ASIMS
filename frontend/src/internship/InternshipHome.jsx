@@ -28,7 +28,7 @@ export default function InternshipHome() {
     }
   }
 
-  if (!requests) return <main className="sch-page">{error ? <p className="field-error" role="alert">{error}</p> : <p>Loading...</p>}</main>
+  if (!requests) return <main className="sch-page">{error ? <p className="field-error" role="alert">{error}</p> : <p className="loading">Loading...</p>}</main>
   const open = requests.some((r) => r.status !== 'rejected')
   return (
     <main className="sch-page">
@@ -37,7 +37,7 @@ export default function InternshipHome() {
       <p>Request an Internship Recommendation Letter: your DIC reviews the request, the Placement Office approves it
         and issues the letter, and your DIC assigns a Faculty Supervisor.</p>
       {error && <p className="field-error" role="alert">{error}</p>}
-      {requests.length === 0 ? <p>You have not made an internship request yet.</p> : (
+      {requests.length === 0 ? <p className="empty">You have not made an internship request yet.</p> : (
         <ul className="cards">
           {requests.map((r) => (
             <li key={r.id} className="card">

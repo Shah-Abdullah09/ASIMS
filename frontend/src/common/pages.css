@@ -173,7 +173,8 @@ nav.actions[aria-label='Pages'] { justify-content: flex-end; margin-top: 12px; f
 .decision-panel h3 { margin: 12px 0 0; }
 .review-section { padding: 4px 20px 16px; margin: 16px 0; scroll-margin-top: 76px; }
 .review-section > h2 { margin: 14px 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
-.review-section .table-scroll, .review-section fieldset.person, .review-section div.person, .review-section .doc-slot { box-shadow: none; }
+/* cards inside a card: a plain border, no second shadow */
+:is(.review-section, .panel, .step-body, .decision-panel) :is(.table-scroll, fieldset.person, div.person, .doc-slot, .entry, .totals, .sheet, .company-picker) { box-shadow: none; }
 .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; margin: 10px 0; }
 @media (max-width: 640px) { .facts { grid-template-columns: minmax(0, 1fr); } }
 .facts div { min-width: 0; }
@@ -272,3 +273,20 @@ div.person { padding: 6px 16px; margin: 12px 0; }
 .summary-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 17px; font-weight: 600; }
 .recent-list { list-style: none; margin: 12px 0 0; padding: 0; }
 .recent-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+
+/* status pages: progress beside the timeline on wide screens */
+.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+.two-col > .panel { margin: 0; }
+.panel .stage-progress, .panel .timeline { margin-bottom: 0; }
+
+/* print: content only, no card chrome */
+@media print {
+  .panel, .decision-panel, .card, .doc-slot, .review-section, .step-body, .table-scroll, .entry { box-shadow: none !important; }
+  .step-body { border: none !important; padding: 0 !important; }
+}
+
+/* internship evaluation: Form C ratings as compact rows, the marks side by side */
+.rating-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.rating-row label { font-weight: 400; }
+.sch-page .rating-row select { width: 110px; flex: none; }
+.marks-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }

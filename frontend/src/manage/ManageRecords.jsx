@@ -52,7 +52,7 @@ export function ManageDepartments() {
         <button type="submit">Add department</button>
       </form>
       {error && <p className="field-error" role="alert">{error}</p>}
-      {!rows ? <p>Loading...</p> : (
+      {!rows ? <p className="loading">Loading...</p> : (
         <div className="table-scroll">
           <table className="list-table">
             <thead><tr><th scope="col">Code</th><th scope="col">Name</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
@@ -105,7 +105,7 @@ export function ManagePrograms() {
         <button type="submit">Add program</button>
       </form>
       {error && <p className="field-error" role="alert">{error}</p>}
-      {!rows ? <p>Loading...</p> : (
+      {!rows ? <p className="loading">Loading...</p> : (
         <div className="table-scroll">
           <table className="list-table">
             <thead><tr><th scope="col">Department</th><th scope="col">Program</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
@@ -145,7 +145,7 @@ export function ManageCycles() {
         <button type="submit">Add cycle</button>
       </form>
       {error && <p className="field-error" role="alert">{error}</p>}
-      {!rows ? <p>Loading...</p> : (
+      {!rows ? <p className="loading">Loading...</p> : (
         <div className="table-scroll">
           <table className="list-table">
             <thead><tr><th scope="col">Cycle</th><th scope="col">Opens</th><th scope="col">Closes</th><th scope="col">Status</th><th scope="col">Applications</th><th scope="col">Actions</th></tr></thead>
@@ -210,7 +210,7 @@ export function ManageDeadlines() {
         <button type="submit">Set deadline</button>
       </form>
       {error && <p className="field-error" role="alert">{error}</p>}
-      {!rows ? <p>Loading...</p> : rows.length === 0 ? <p>No deadline set yet: 10 September applies.</p> : (
+      {!rows ? <p className="loading">Loading...</p> : rows.length === 0 ? <p>No deadline set yet: 10 September applies.</p> : (
         <div className="table-scroll">
           <table className="list-table">
             <thead><tr><th scope="col">Year</th><th scope="col">Final deadline</th><th scope="col">Actions</th></tr></thead>
@@ -278,7 +278,7 @@ export function AuditLogPage() {
         <label>To<input type="date" value={filters.date_to} onChange={set('date_to')} /></label>
       </form>
       {error && <p className="field-error" role="alert">{error}</p>}
-      {!data ? <p>Loading...</p> : (
+      {!data ? <p className="loading">Loading...</p> : (
         <>
           <p role="status">{data.count} entr{data.count === 1 ? 'y' : 'ies'}.</p>
           <div className="table-scroll">

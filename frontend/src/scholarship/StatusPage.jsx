@@ -26,7 +26,7 @@ export default function StatusPage() {
   const [fileError, setFileError] = useState('')
 
   if (loadError) return <main className="sch-page"><p className="field-error">{loadError}</p></main>
-  if (!app) return <main className="sch-page"><p>Loading...</p></main>
+  if (!app) return <main className="sch-page"><p className="loading">Loading...</p></main>
 
   const c = app.completion
   const needsForm2 = c.declarations_required > 0
@@ -66,7 +66,7 @@ export default function StatusPage() {
         </div>
       )}
       {app.award_letter && (
-        <section className="award-letter" aria-label="Award letter">
+        <section className="panel award-letter" aria-label="Award letter">
           <h2>Award letter</h2>
           <p>Reference {app.award_letter.reference}, issued {day(app.award_letter.issued_on)}.
             {app.award_letter.signed_copy ? ' This is the signed copy from the Placement Office.'
@@ -79,7 +79,7 @@ export default function StatusPage() {
         </section>
       )}
       {app.fee_adjustment && (
-        <section aria-label="Fee adjustment">
+        <section className="panel" aria-label="Fee adjustment">
           <h2>Fee adjustment</h2>
           <FeeAdjustmentFacts adj={app.fee_adjustment} />
         </section>
@@ -91,30 +91,35 @@ export default function StatusPage() {
         </div>
       )}
 
-      {app.status !== 'draft' && (
-        <>
-          <h2>Progress</h2>
-          <ProgressLine app={app} />
-        </>
-      )}
+      <div className="two-col">
+        {app.status !== 'draft' && (
+          <section className="panel">
+            <h2>Progress</h2>
+            <ProgressLine app={app} />
+          </section>
+        )}
+        <section className="panel">
+          <h2>Is my application complete?</h2>
+          <p className={c.complete ? 'notice-ok' : 'field-hint'}>
+            {c.complete ? 'Yes. Everything needed has been received.' : 'Not yet. Complete the items still pending below.'}
+          </p>
+          <ul className="checks">
+            {checks.map((x) => (
+              <li key={x.text} className={x.done ? 'done' : 'pending'}>
+                <span>{x.text}</span>
+                {!x.done && <span className="field-hint"> · {x.todo}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
 
-      <h2>Is my application complete?</h2>
-      <p className={c.complete ? 'notice-ok' : 'field-hint'}>
-        {c.complete ? 'Yes. Everything needed has been received.' : 'Not yet. Complete the items still pending below.'}
-      </p>
-      <ul className="checks">
-        {checks.map((x) => (
-          <li key={x.text} className={x.done ? 'done' : 'pending'}>
-            <span>{x.text}</span>
-            {!x.done && <span className="field-hint"> · {x.todo}</span>}
-          </li>
-        ))}
-      </ul>
-
-      <h2>Timeline</h2>
-      {app.status_history.length === 0 ? <p>Nothing has happened yet. Your application is still a draft.</p> : (
-        <Timeline history={app.status_history} title={historyTitle} stages={STATUS_LABELS} />
-      )}
+      <section className="panel">
+        <h2>Timeline</h2>
+        {app.status_history.length === 0 ? <p>Nothing has happened yet. Your application is still a draft.</p> : (
+          <Timeline history={app.status_history} title={historyTitle} stages={STATUS_LABELS} />
+        )}
+      </section>
 
       <div className="actions">
         <Link className="button secondary" to={`/scholarships/${id}/personal`}>View my answers</Link>

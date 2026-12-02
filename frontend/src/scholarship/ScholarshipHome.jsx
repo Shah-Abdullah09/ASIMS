@@ -35,7 +35,7 @@ export default function ScholarshipHome() {
   }
 
   if (error && !cycles) return <main className="sch-page"><p className="field-error" role="alert">{error}</p></main>
-  if (!cycles) return <main className="sch-page"><p>Loading...</p></main>
+  if (!cycles) return <main className="sch-page"><p className="loading">Loading...</p></main>
 
   const appliedCycles = new Set(applications.map((a) => a.cycle))
   const available = cycles.filter((c) => !appliedCycles.has(c.id))
@@ -47,7 +47,7 @@ export default function ScholarshipHome() {
       {error && <p className="field-error" role="alert">{error}</p>}
 
       <h2>My applications</h2>
-      {applications.length === 0 ? <p>You have not started an application yet.</p> : (
+      {applications.length === 0 ? <p className="empty">You have not started an application yet.</p> : (
         <ul className="cards">
           {applications.map((a) => (
             <li key={a.id} className="card">
@@ -65,7 +65,7 @@ export default function ScholarshipHome() {
       )}
 
       <h2>Open for applications</h2>
-      {available.length === 0 ? <p>No other scholarship cycle is open right now.</p> : (
+      {available.length === 0 ? <p className="empty">No other scholarship cycle is open right now.</p> : (
         <ul className="cards">
           {available.map((c) => (
             <li key={c.id} className="card">

@@ -37,7 +37,7 @@ export default function InternshipReports() {
         <button type="button" onClick={exportCsv}>Download CSV (Excel)</button>
       </div>
       {error && <p className="field-error" role="alert">{error}</p>}
-      {!data ? <p>Loading...</p> : (
+      {!data ? <p className="loading">Loading...</p> : (
         <>
           <StatTiles tiles={[['Submitted', data.submitted], ['In progress', data.in_progress],
             ['Completed', data.completed], ['Rejected', data.rejected],

@@ -104,7 +104,7 @@ export function EvaluationForm({ request, onSaved }) {
       <h3>Form C (from the site supervisor)</h3>
       <p className="field-hint">1 = does not meet expectations ... 5 = far above expectations</p>
       {criteria.map((text, i) => (
-        <div className="field" key={text}>
+        <div className="field rating-row" key={text}>
           <label htmlFor={`rating-${i}`}>{i + 1}. {text}</label>
           <select id={`rating-${i}`} value={ratings[i]}
             onChange={(e) => setRatings((r) => r.map((x, j) => (j === i ? e.target.value : x)))}>
@@ -116,15 +116,17 @@ export function EvaluationForm({ request, onSaved }) {
       {error('form_c_ratings') && <p className="field-error">{error('form_c_ratings')}</p>}
       <FormCUpload request={request} onSaved={onSaved} />
       <h3>Marks</h3>
-      {Object.entries(marks).map(([name, most]) => (
-        <div className="field" key={name}>
-          <label htmlFor={name}>{{ log_marks: 'Forms D and E', final_report_marks: 'Final report',
-            viva_marks: 'Presentation / viva' }[name]} (out of {most})</label>
-          <input id={name} type="number" min={0} max={most} step="0.5" value={values[name]}
-            onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.value }))} />
-          {error(name) && <p className="field-error">{error(name)}</p>}
-        </div>
-      ))}
+      <div className="marks-grid">
+        {Object.entries(marks).map(([name, most]) => (
+          <div className="field" key={name}>
+            <label htmlFor={name}>{{ log_marks: 'Forms D and E', final_report_marks: 'Final report',
+              viva_marks: 'Presentation / viva' }[name]} (out of {most})</label>
+            <input id={name} type="number" min={0} max={most} step="0.5" value={values[name]}
+              onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.value }))} />
+            {error(name) && <p className="field-error">{error(name)}</p>}
+          </div>
+        ))}
+      </div>
       <div className="field">
         <label htmlFor="evaluation-remarks">Remarks</label>
         <textarea id="evaluation-remarks" rows={3} maxLength={2000} value={remarks} onChange={(e) => setRemarks(e.target.value)} />

@@ -187,7 +187,7 @@ export default function ReviewDetail() {
     )
   }
   if (error) return <main className="sch-page"><p className="field-error">{error}</p><Link to="/review">Back to the list</Link></main>
-  if (!app) return <main className="sch-page"><p>Loading...</p></main>
+  if (!app) return <main className="sch-page"><p className="loading">Loading...</p></main>
 
   const s = app.summary
   const missingDocs = app.documents.filter((d) => d.missing)

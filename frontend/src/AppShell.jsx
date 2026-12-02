@@ -69,12 +69,23 @@ export default function AppShell({ children }) {
   const location = useLocation()
   const [drawer, setDrawer] = useState(false)
 
+  const closeButton = useRef(null)
+
   // a new page closes the drawer
   const [path, setPath] = useState(location.pathname)
   if (path !== location.pathname) {
     setPath(location.pathname)
     setDrawer(false)
   }
+
+  // the open drawer takes the focus, and Escape closes it
+  useEffect(() => {
+    if (!drawer) return undefined
+    closeButton.current?.focus()
+    const close = (e) => e.key === 'Escape' && setDrawer(false)
+    document.addEventListener('keydown', close)
+    return () => document.removeEventListener('keydown', close)
+  }, [drawer])
 
   if (!user) {
     return (
@@ -87,7 +98,13 @@ export default function AppShell({ children }) {
   return (
     <div className={`shell${drawer ? ' drawer-open' : ''}`}>
       <aside className="sidebar" id="sidebar">
-        <div className="sidebar-brand"><Brand /></div>
+        <div className="sidebar-brand">
+          <Brand />
+          <button type="button" ref={closeButton} className="icon-button menu-toggle" aria-label="Close menu"
+            onClick={() => setDrawer(false)}>
+            <Icon name="close" size={22} />
+          </button>
+        </div>
         <nav aria-label="Main">
           {navSections(user.role).map((section) => (
             <div className="nav-section" key={section.title || 'main'}>
@@ -108,8 +125,8 @@ export default function AppShell({ children }) {
       <div className="shell-main">
         <header className="topbar">
           <button type="button" className="icon-button menu-toggle" aria-controls="sidebar" aria-expanded={drawer}
-            aria-label={drawer ? 'Close menu' : 'Open menu'} onClick={() => setDrawer((d) => !d)}>
-            <Icon name={drawer ? 'close' : 'menu'} size={22} />
+            aria-label="Open menu" onClick={() => setDrawer(true)}>
+            <Icon name="menu" size={22} />
           </button>
           <span className="topbar-title">Scholarship and Internship Management</span>
           <NotificationBell />

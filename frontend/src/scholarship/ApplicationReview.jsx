@@ -27,7 +27,7 @@ export default function ApplicationReview() {
   const [changes, setChanges] = useState('')
 
   if (loadError) return <main className="sch-page"><p className="field-error">{loadError}</p></main>
-  if (!app) return <main className="sch-page"><p>Loading...</p></main>
+  if (!app) return <main className="sch-page"><p className="loading">Loading...</p></main>
 
   const s = app.summary
   const returned = isReturned(app)

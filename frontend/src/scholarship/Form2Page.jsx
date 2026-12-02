@@ -126,7 +126,7 @@ export default function Form2Page() {
   }, [printingId])
 
   if (loadError || error) return <main className="sch-page"><p className="field-error">{loadError || error}</p></main>
-  if (!app || !declarations) return <main className="sch-page"><p>Loading...</p></main>
+  if (!app || !declarations) return <main className="sch-page"><p className="loading">Loading...</p></main>
 
   return (
     <main className={`sch-page${printingId !== null ? ' printing' : ''}`}>

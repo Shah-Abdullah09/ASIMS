@@ -111,7 +111,7 @@ export default function ApplicationWizard() {
 
   if (!def) return <Navigate to={`/scholarships/${id}/personal`} replace />
   if (loadError) return <main className="sch-page"><p className="field-error">{loadError}</p><Link to="/scholarships">Back</Link></main>
-  if (!app || !form) return <main className="sch-page"><p>Loading...</p></main>
+  if (!app || !form) return <main className="sch-page"><p className="loading">Loading...</p></main>
 
   const index = STEPS.indexOf(def)
   const editable = sectionOpen(app, def.key)

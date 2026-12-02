@@ -177,7 +177,7 @@ export default function ManageUsers() {
           </select>
         </label>
       </form>
-      {!users ? <p>Loading...</p> : (
+      {!users ? <p className="loading">Loading...</p> : (
         <>
           <p role="status">{users.count} account{users.count === 1 ? '' : 's'}.</p>
           <div className="table-scroll">

@@ -1,4 +1,4 @@
-﻿import { render, screen } from '@testing-library/react'
+﻿import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -43,7 +43,11 @@ test('login shows the role dashboard', async () => {
   await userEvent.type(screen.getByLabelText('Password'), 'secret')
   await userEvent.click(screen.getByRole('button', { name: 'Log in' }))
   expect(await screen.findByText('Welcome, Dr Director')).toBeInTheDocument()
-  expect(screen.getByText('Role: Director')).toBeInTheDocument()
+  expect(within(screen.getByRole('main')).getByText('Director')).toBeInTheDocument()
+  // the menu shows only the Director's pages
+  const menu = screen.getByRole('navigation', { name: 'Main' })
+  expect(within(menu).getByRole('link', { name: 'Director review queue' })).toHaveAttribute('href', '/review')
+  expect(within(menu).queryByRole('link', { name: 'Users' })).not.toBeInTheDocument()
 })
 
 test('login shows the server error for bad credentials', async () => {
@@ -152,7 +156,7 @@ test('reset page without a token asks for a new link', () => {
   expect(screen.getByRole('link', { name: 'Ask for a new link' })).toHaveAttribute('href', '/forgot-password')
 })
 
-test('a logged-in user changes their password from the dashboard', async () => {
+test('a logged-in user changes their password from the account menu', async () => {
   localStorage.setItem('asims_tokens', JSON.stringify({ access: 'a', refresh: 'r' }))
   mockFetch((url) => {
     if (url.includes('/auth/me/')) return { body: { id: 1, email: 'po@au.edu.pk', full_name: 'Sana', role: 'placement_officer' } }
@@ -162,7 +166,8 @@ test('a logged-in user changes their password from the dashboard', async () => {
       : { body: { detail: 'Your password has been changed.' } }
   })
   renderAt('/dashboard')
-  await userEvent.click(await screen.findByRole('link', { name: 'Change password' }))
+  await userEvent.click(await screen.findByRole('button', { name: /Sana/ }))
+  await userEvent.click(screen.getByRole('link', { name: 'Change password' }))
   await userEvent.type(screen.getByLabelText('Current password'), 'wrong')
   await userEvent.type(screen.getByLabelText('New password'), 'An0ther-Str0ng-One!')
   await userEvent.type(screen.getByLabelText('Repeat the new password'), 'An0ther-Str0ng-One!')

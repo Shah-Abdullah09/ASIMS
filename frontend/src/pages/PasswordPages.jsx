@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
 import { fieldError } from '../common/convert.js'
-
+import AuthCard from './AuthCard.jsx'
 
 /** Ask for a reset link. The reply is the same whether or not the account exists. */
 export function ForgotPassword() {
@@ -26,8 +26,7 @@ export function ForgotPassword() {
   }
 
   return (
-    <main>
-      <h1>Forgot password</h1>
+    <AuthCard title="Forgot password" links={<Link to="/login">Back to login</Link>}>
       {message ? (
         <p role="status">{message} Check your inbox; the link works once and expires in 1 hour.</p>
       ) : (
@@ -41,8 +40,7 @@ export function ForgotPassword() {
           <button type="submit" disabled={busy}>Send reset link</button>
         </form>
       )}
-      <p><Link to="/login">Back to login</Link></p>
-    </main>
+    </AuthCard>
   )
 }
 
@@ -76,16 +74,13 @@ export function ResetPassword() {
 
   if (!token) {
     return (
-      <main>
-        <h1>Set your password</h1>
+      <AuthCard title="Set your password" links={<Link to="/forgot-password">Ask for a new link</Link>}>
         <p role="alert">This page needs the link from your email.</p>
-        <Link to="/forgot-password">Ask for a new link</Link>
-      </main>
+      </AuthCard>
     )
   }
   return (
-    <main>
-      <h1>Set your password</h1>
+    <AuthCard title="Set your password">
       {done ? (
         <p role="status">{done} <Link to="/login">Go to login</Link></p>
       ) : (
@@ -98,13 +93,13 @@ export function ResetPassword() {
             Repeat the new password
             <input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
           </label>
-          <p>At least 8 characters, not only numbers, and not a common password or close to your name or email.</p>
+          <p className="field-hint">At least 8 characters, not only numbers, and not a common password or close to your name or email.</p>
           {error && <p role="alert">{error}</p>}
           <button type="submit" disabled={busy}>Set password</button>
           {error.includes('link') && <p><Link to="/forgot-password">Ask for a new link</Link></p>}
         </form>
       )}
-    </main>
+    </AuthCard>
   )
 }
 
@@ -141,9 +136,7 @@ export function ChangePassword() {
   }
 
   return (
-    <main>
-      <p><Link to="/dashboard">Dashboard</Link></p>
-      <h1>Change password</h1>
+    <AuthCard title="Change password" subtitle="Choose a new password for your ASIMS account." showLogo={false}>
       {done && <p role="status">{done}</p>}
       <form onSubmit={onSubmit}>
         <label>
@@ -164,6 +157,6 @@ export function ChangePassword() {
         {errors.detail && <p role="alert">{errors.detail}</p>}
         <button type="submit" disabled={busy}>Change password</button>
       </form>
-    </main>
+    </AuthCard>
   )
 }

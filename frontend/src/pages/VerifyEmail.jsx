@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api.js'
+import AuthCard from './AuthCard.jsx'
 
 export default function VerifyEmail() {
   const [params] = useSearchParams()
@@ -15,10 +16,8 @@ export default function VerifyEmail() {
   }, [token])
 
   return (
-    <main>
-      <h1>Email verification</h1>
+    <AuthCard title="Email verification" links={<Link to="/login">Go to login</Link>}>
       <p>{message}</p>
-      <Link to="/login">Go to login</Link>
-    </main>
+    </AuthCard>
   )
 }

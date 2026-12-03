@@ -269,10 +269,23 @@ test('students are sent back to the dashboard from the staff pages', async () =>
   expect(calls.some((c) => c.url.includes('/review/applications/'))).toBe(false)
 })
 
-test.each(['placement_officer', 'administrator'])('%s can open the staff list from the dashboard link', async (role) => {
+test.each(['placement_officer', 'administrator'])('%s can open the staff list from the menu', async (role) => {
   renderApp('/dashboard', role)
-  await userEvent.click(await screen.findByRole('link', { name: 'My work: Scholarship applications' }))
+  await userEvent.click(within(await screen.findByRole('navigation', { name: 'Main' }))
+    .getByRole('link', { name: 'Scholarship applications' }))
   expect(await screen.findByRole('heading', { name: 'Scholarship applications' })).toBeInTheDocument()
+})
+
+test('the Placement dashboard counts the scholarship work, each count opening the queue at that stage', async () => {
+  mockApi([['GET', '/scholarships/dashboard/', () => ({ body: { tiles: [
+    { label: 'Applications to verify', count: 3, status: 'placement_verification' },
+    { label: 'With the approvers', count: 1, status: '' }] } })]])
+  renderAt('/dashboard', 'placement_officer')
+  const work = await screen.findByRole('list', { name: 'Scholarship work' })
+  expect(within(work).getByRole('link', { name: 'Applications to verify' })).toHaveAttribute('href',
+    '/review?status=placement_verification')
+  expect(within(work).getByText('With the approvers')).not.toHaveAttribute('href')
+  expect(screen.getByRole('link', { name: 'Open scholarship queue' })).toHaveAttribute('href', '/review')
 })
 
 // ---------- Phase 3: staff tools per role ----------
@@ -327,7 +340,7 @@ test('an approver sees the DAC interview and decides, without Placement tools', 
   expect(screen.queryByRole('button', { name: 'Verified' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Mark original received' })).not.toBeInTheDocument()
   expect(screen.queryByRole('form', { name: 'Request a correction' })).not.toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Director review queue' })).toBeInTheDocument()
+  expect(within(screen.getByRole('main')).getByRole('link', { name: 'Director review queue' })).toBeInTheDocument()
 })
 
 test('the DAC records the interview, shortlists, and the case leaves the queue', async () => {
@@ -432,9 +445,10 @@ test('only Placement can record the signed letter', async () => {
   expect(within(letter).getByRole('button', { name: 'Open generated letter' })).toBeInTheDocument()
 })
 
-test('Finance has its own queue on the dashboard', async () => {
+test('Finance has its own queue in the menu', async () => {
   renderApp('/dashboard', 'finance_officer')
-  await userEvent.click(await screen.findByRole('link', { name: 'My work: Fee adjustment queue' }))
+  await userEvent.click(within(await screen.findByRole('navigation', { name: 'Main' }))
+    .getByRole('link', { name: 'Fee adjustment queue' }))
   expect(await screen.findByRole('heading', { name: 'Fee adjustment queue' })).toBeInTheDocument()
 })
 

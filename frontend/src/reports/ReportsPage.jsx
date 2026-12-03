@@ -49,7 +49,7 @@ export default function ReportsPage() {
         {CAN_EXPORT.includes(user.role) && <button type="button" onClick={exportCsv}>Download CSV (Excel)</button>}
       </div>
       {error && <p className="field-error" role="alert">{error}</p>}
-      {!data ? <p>Loading...</p> : (
+      {!data ? <p className="loading">Loading...</p> : (
         <>
           <StatTiles tiles={tiles} />
           <p className="field-hint">Drafts are not counted. Approved includes completed cases.</p>

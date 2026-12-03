@@ -4,7 +4,7 @@ import { defineConfig, devices } from '@playwright/test'
 // It starts its own backend (port 8001, throwaway database) and frontend (port 5174).
 export default defineConfig({
   testDir: './e2e',
-  timeout: 180_000,
+  timeout: 300_000, // the scholarship chain signs in nine roles one after another
   expect: { timeout: 10_000 },
   fullyParallel: false,
   workers: 1,

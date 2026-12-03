@@ -120,7 +120,7 @@ export default function DocumentsPage() {
   useEffect(() => { load() }, [load])
 
   if (loadError || error) return <main className="sch-page"><p className="field-error">{loadError || error}</p></main>
-  if (!app || !checklist) return <main className="sch-page"><p>Loading...</p></main>
+  if (!app || !checklist) return <main className="sch-page"><p className="loading">Loading...</p></main>
 
   const returned = isReturned(app)
   const missing = checklist.filter((e) => e.missing).length

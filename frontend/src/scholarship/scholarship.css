@@ -1,19 +1,29 @@
 /* Scholarship-only screens: the application wizard, income totals, the undertaking and the Form 2 sheets.
    The shared page styles are in common/pages.css. */
 /* layout: step list beside the form, stacked on narrow screens */
-.wizard { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }
+.wizard { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; }
 @media (max-width: 760px) { .wizard { grid-template-columns: minmax(0, 1fr); } }
 
-.step-nav ol { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; }
-.step-nav li + li { border-top: 1px solid var(--border); }
-.step-nav a { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; color: var(--text-h);
-  text-decoration: none; font-size: 15px; }
-.step-nav li.current a { background: var(--accent-bg); font-weight: 600; }
-.step-num { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
-  border: 1px solid var(--border); font-size: 12px; }
-.badge-warn { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); }
+.step-nav { position: sticky; top: 76px; }
+.step-nav ol { list-style: none; margin: 0; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.step-nav a { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--radius-sm);
+  color: var(--text); text-decoration: none; font-size: 14px; }
+.step-nav a:hover { background: var(--accent-bg); color: var(--text-h); }
+.step-nav li.current a { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+.step-num { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; flex: none;
+  border: 1px solid var(--border-strong); font-size: 12px; font-weight: 600; background: var(--bg); }
+.step-nav li.current .step-num { background: var(--button-bg); border-color: var(--button-bg); color: #fff; }
+.badge-warn { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-text); }
+/* phones and tablets: the steps scroll sideways above the form */
+@media (max-width: 760px) {
+  .step-nav { position: static; }
+  .step-nav ol { display: flex; gap: 4px; overflow-x: auto; scroll-snap-type: x mandatory; }
+  .step-nav li { flex: none; scroll-snap-align: start; }
+  .step-nav a { flex-wrap: nowrap; white-space: nowrap; }
+}
 
-.step-body { min-width: 0; }
+.step-body { min-width: 0; padding: 4px 24px 20px; }
+@media (max-width: 600px) { .step-body { padding: 4px 14px 16px; } }
 
 /* totals and calculation */
 .totals { margin: 12px 0; border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; }

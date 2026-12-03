@@ -127,9 +127,9 @@ export default function InternshipWork({ request, onSaved }) {
   const byKind = Object.fromEntries(request.documents.map((d) => [d.kind, d]))
   const problems = Object.values(errors).flat()
   return (
-    <section aria-label="Internship documents">
+    <section className="panel" aria-label="Internship documents">
       <h2>Your internship</h2>
-      <p className="notice">{help}</p>
+      <p className="notice-info">{help}</p>
       <SiteSupervisor request={request} onSaved={onSaved} />
       <h3>Documents</h3>
       <ul className="doc-list">

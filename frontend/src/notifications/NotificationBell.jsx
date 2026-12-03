@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { api } from '../api.js'
+import Icon from '../common/icons.jsx'
 
 /** Header link to the notifications page with the unread count, refreshed on each page change and every minute. */
 export default function NotificationBell() {
@@ -20,7 +21,7 @@ export default function NotificationBell() {
   return (
     <Link className="header-bell" to="/notifications"
       aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}>
-      <span aria-hidden="true">🔔</span>
+      <Icon name="bell" size={22} />
       {unread > 0 && <span className="bell-count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
     </Link>
   )

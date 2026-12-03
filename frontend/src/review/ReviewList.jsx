@@ -129,7 +129,7 @@ export default function ReviewList() {
       </form>
 
       {error && <p className="field-error" role="alert">{error}</p>}
-      {!data ? <p>Loading...</p> : (
+      {!data ? <p className="loading">Loading...</p> : (
         <>
           <p role="status">{data.count} application{data.count === 1 ? '' : 's'}{filtered ? ' match the filters' : ''}.</p>
           {data.results.length > 0 && (

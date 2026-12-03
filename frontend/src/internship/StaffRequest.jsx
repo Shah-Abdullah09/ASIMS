@@ -103,7 +103,7 @@ export default function StaffRequest() {
     api(`/internships/review/requests/${id}/`).then(setRequest).catch((err) => setError(err.message))
   }, [id])
 
-  if (!request) return <main className="sch-page">{error ? <p className="field-error" role="alert">{error}</p> : <p>Loading...</p>}</main>
+  if (!request) return <main className="sch-page">{error ? <p className="field-error" role="alert">{error}</p> : <p className="loading">Loading...</p>}</main>
   const { letter, company_detail: company } = request
   const isPlacement = PLACEMENT.includes(user.role)
   const isSupervisor = user.id === request.supervisor

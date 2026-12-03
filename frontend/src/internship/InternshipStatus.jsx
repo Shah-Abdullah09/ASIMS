@@ -28,7 +28,7 @@ export default function InternshipStatus() {
     api(`/internships/requests/${id}/`).then(setRequest).catch((err) => setError(err.message))
   }, [id])
 
-  if (!request) return <main className="sch-page">{error ? <p className="field-error" role="alert">{error}</p> : <p>Loading...</p>}</main>
+  if (!request) return <main className="sch-page">{error ? <p className="field-error" role="alert">{error}</p> : <p className="loading">Loading...</p>}</main>
   const { letter, company_detail: company } = request
   const facts = [
     ['Program', request.program_name], ['Semester', request.semester], ['Company', company?.name],
@@ -64,7 +64,7 @@ export default function InternshipStatus() {
       )}
 
       {letter && (
-        <section className="award-letter" aria-label="Recommendation letter">
+        <section className="panel award-letter" aria-label="Recommendation letter">
           <h2>Recommendation letter</h2>
           <p>Reference {letter.reference}, issued {day(letter.issued_on)}.
             {letter.signed_issued_on ? ' The Placement Office has signed it: collect it from the Placement Office.'
@@ -76,14 +76,14 @@ export default function InternshipStatus() {
         </section>
       )}
       {request.supervisor_name && (
-        <section aria-label="Faculty Supervisor">
+        <section className="panel" aria-label="Faculty Supervisor">
           <h2>Faculty Supervisor</h2>
           <p>{request.supervisor_name} ({request.supervisor_email}).
             {request.status === 'supervisor_assigned' && ' Contact your supervisor before the internship starts.'}</p>
         </section>
       )}
       {request.evaluation && (
-        <section aria-label="Result">
+        <section className="panel" aria-label="Result">
           <h2>Result</h2>
           <EvaluationFacts evaluation={request.evaluation} />
           <button type="button" onClick={() => openProtectedFile(request.summary_url).catch((e) => setError(e.message))}>
@@ -94,18 +94,24 @@ export default function InternshipStatus() {
       {WORK_STAGES.includes(request.status) && <InternshipWork request={request} onSaved={setRequest} />}
       <PrintForms forms={request.forms} />
 
-      <h2>Request</h2>
-      <dl className="facts">
-        {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '—'}</dd></div>)}
-      </dl>
+      <section className="panel">
+        <h2>Request</h2>
+        <dl className="facts">
+          {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '—'}</dd></div>)}
+        </dl>
+      </section>
 
       {request.status !== 'draft' && (
-        <>
-          <h2>Progress</h2>
-          <StageProgress stages={STAGES} labels={STATUS_LABELS} at={progressAt(request)} stopped={request.status === 'rejected'} />
-          <h2>Timeline</h2>
-          <Timeline history={request.status_history} title={historyTitle} stages={STATUS_LABELS} />
-        </>
+        <div className="two-col">
+          <section className="panel">
+            <h2>Progress</h2>
+            <StageProgress stages={STAGES} labels={STATUS_LABELS} at={progressAt(request)} stopped={request.status === 'rejected'} />
+          </section>
+          <section className="panel">
+            <h2>Timeline</h2>
+            <Timeline history={request.status_history} title={historyTitle} stages={STATUS_LABELS} />
+          </section>
+        </div>
       )}
     </main>
   )

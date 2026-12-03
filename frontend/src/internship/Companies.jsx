@@ -99,7 +99,7 @@ export default function Companies() {
         <label>Search<input type="search" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
       </div>
       {error && <p className="field-error" role="alert">{error}</p>}
-      {!companies ? <p>Loading...</p> : (
+      {!companies ? <p className="loading">Loading...</p> : (
         <ul className="doc-list">
           {shown.map((c) => <CompanyRow key={`${c.id}-${c.internship_count}`} company={c} companies={companies} onChanged={load} />)}
         </ul>

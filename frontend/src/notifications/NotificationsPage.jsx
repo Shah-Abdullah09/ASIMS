@@ -49,13 +49,13 @@ export default function NotificationsPage() {
       </label>
       {saved && <p className="notice-ok" role="status">{saved}</p>}
       {error && <p className="field-error" role="alert">{error}</p>}
-      {!data ? <p>Loading...</p> : (
+      {!data ? <p className="loading">Loading...</p> : (
         <>
           <div className="actions">
             <p>{data.unread ? `${data.unread} unread` : 'All read.'}</p>
             {data.unread > 0 && <button type="button" className="secondary" onClick={readAll}>Mark all as read</button>}
           </div>
-          {data.results.length === 0 ? <p>No notifications yet.</p> : (
+          {data.results.length === 0 ? <p className="empty">No notifications yet.</p> : (
             <ul className="notification-list">
               {data.results.map((note) => (
                 <li key={note.id} className={note.read_at ? 'read' : 'unread'}>

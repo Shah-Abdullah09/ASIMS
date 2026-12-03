@@ -42,6 +42,10 @@ function renderAt(path) {
   return render(<MemoryRouter initialEntries={[path]}><AuthProvider><App /></AuthProvider></MemoryRouter>)
 }
 
+/** A link in the sidebar menu, once the signed-in user has loaded. */
+const menuLink = async (name) => within(await screen.findByRole('navigation', { name: 'Main' }, { timeout: 4000 }))
+  .getByRole('link', { name })
+
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
 
@@ -82,7 +86,7 @@ test('a student starts a request, adds the company and submits it to the DIC', a
     start_date: '2026-12-01', duration_weeks: 8, mode: 'on_site' })
   expect(calls.some((c) => c.method === 'POST' && c.url.includes('/9/submit/'))).toBe(true)
   expect(await screen.findByRole('heading', { name: 'Internship INT-2026-0009' })).toBeInTheDocument()
-}, 15_000) // types into many fields, which takes a few seconds
+})
 
 test('a returned request shows why and is submitted again with a note', async () => {
   const returned = { ...DRAFT, status: 'returned', semester: 7, company: 3, company_detail: COMPANY,
@@ -152,7 +156,7 @@ test('the DIC sees the queue and forwards a request', async () => {
     ['POST', '/internships/review/requests/9/actions/', () => ({ ...SUBMITTED, status: 'placement_approval', available_actions: [] })],
   ], DIC)
   renderAt('/dashboard')
-  await userEvent.click(await screen.findByRole('link', { name: 'Internship requests' }, { timeout: 4000 }))
+  await userEvent.click(await menuLink('Internship requests'))
   await userEvent.click(await screen.findByRole('link', { name: 'INT-2026-0009' }))
   const decision = await screen.findByRole('form', { name: 'Decision' })
   expect(screen.getByText('Systems Ltd')).toBeInTheDocument()
@@ -235,7 +239,7 @@ test('the student records the site supervisor, uploads the joining form and star
   await userEvent.click(screen.getByRole('button', { name: 'Start internship' }))
   expect(await screen.findByText('Internship in progress', { selector: '.chip' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Start internship' })).not.toBeInTheDocument()
-}, 15_000)
+})
 
 
 test('during the internship the student writes the weekly log and a progress report', async () => {
@@ -273,7 +277,7 @@ test('during the internship the student writes the weekly log and a progress rep
   await userEvent.click(within(report).getByRole('button', { name: 'Submit' }))
   expect(calls.find((c) => c.url.includes('/progress-reports/')).body).toEqual({ number: 1,
     tasks_performed: 'Login API.', learning_experience: 'DRF.', challenges: 'None.' })
-}, 15_000)
+})
 
 
 test('the Faculty Supervisor sees their students and reviews the weekly log', async () => {
@@ -293,7 +297,7 @@ test('the Faculty Supervisor sees their students and reviews the weekly log', as
         review_remarks: body.remarks, reviewed_by: 'Dr Amna' }] })],
   ], SUPERVISOR)
   renderAt('/dashboard')
-  await userEvent.click(await screen.findByRole('link', { name: 'Internship requests' }, { timeout: 4000 }))
+  await userEvent.click(await menuLink('Internship requests'))
   const row = (await screen.findByRole('link', { name: 'INT-2026-0009' })).closest('tr')
   expect(within(row).getByText('1')).toBeInTheDocument() // waiting for review
   await userEvent.click(within(row).getByRole('link', { name: 'INT-2026-0009' }))
@@ -306,7 +310,7 @@ test('the Faculty Supervisor sees their students and reviews the weekly log', as
     remarks: 'Name the tools you used.' })
   expect(await screen.findByText('Remarks: Name the tools you used.')).toBeInTheDocument()
   expect(screen.queryByRole('group', { name: 'Review Week 1' })).not.toBeInTheDocument()
-}, 15_000)
+})
 
 // ---------- completion (phase 11) ----------
 
@@ -329,7 +333,7 @@ test('the student submits the final work and sees what is still missing', async 
   await userEvent.click(await screen.findByRole('button', { name: 'Submit final work' }, { timeout: 4000 }))
   expect(await screen.findByText('Upload the final internship report.')).toBeInTheDocument()
   expect(calls.some((c) => c.method === 'POST' && c.url.includes('/9/submit-final/'))).toBe(true)
-}, 15_000)
+})
 
 test('the Faculty Supervisor enters Form C and the marks', async () => {
   const SUPERVISOR = { id: 30, full_name: 'Dr Amna', role: 'faculty_supervisor', email: 'amna@au.edu.pk', department: 5 }
@@ -371,7 +375,7 @@ test('Placement asks for a clearer document with a note', async () => {
   expect(calls.find((c) => c.method === 'POST').body).toEqual({ review_status: 'needs_clarification',
     note: 'The stamp is not readable.' })
   expect(await screen.findByText('The stamp is not readable.', { selector: 'p' })).toBeInTheDocument()
-}, 15_000)
+})
 
 test('a completed internship shows the student the grade, the summary and the forms', async () => {
   const completed = { ...DRAFT, status: 'completed', semester: 7, company: 3, company_detail: COMPANY,
@@ -396,7 +400,7 @@ test('Placement reads the internship report and downloads the CSV', async () => 
     by_company: [{ company: 'Systems Ltd', count: 2 }], grades: [{ grade: 'A-', count: 1 }] }
   mockApi([['GET', '/reports/internships/', () => report]], PLACEMENT)
   renderAt('/dashboard')
-  await userEvent.click(await screen.findByRole('link', { name: 'Internship reports' }, { timeout: 4000 }))
+  await userEvent.click(await menuLink('Internship reports'))
   expect(await screen.findByText('84.0 / 100')).toBeInTheDocument()
   expect(within(screen.getByRole('region', { name: 'Companies (top 10)' })).getByText('Systems Ltd')).toBeInTheDocument()
   expect(within(screen.getByRole('region', { name: 'Grades of completed internships' })).getByText('A-')).toBeInTheDocument()
@@ -417,10 +421,17 @@ test('the DIC dashboard shows the work waiting, each linking to its queue', asyn
 
 test('the student dashboard shows the current internship and what is overdue', async () => {
   mockApi([['GET', '/internships/dashboard/', () => ({ internship: { id: 9, reference: 'INT-2026-0009',
-    status: 'in_progress', status_label: 'Internship in progress', overdue: 2 } })]])
+    status: 'in_progress', status_label: 'Internship in progress', company: 'Systems Ltd', supervisor: 'Dr Faculty',
+    start_date: '2026-07-01', end_date: '2026-08-26', overdue: 2 } })],
+  ['GET', '/scholarships/dashboard/', () => ({ application: null })]])
   renderAt('/dashboard')
-  const mine = await screen.findByLabelText('Your internship', {}, { timeout: 4000 })
-  expect(mine).toHaveTextContent('Internship INT-2026-0009: Internship in progress. 2 item(s) overdue.')
+  const mine = await screen.findByRole('region', { name: 'Your internship' }, { timeout: 4000 })
+  expect(mine).toHaveTextContent('INT-2026-0009 Internship in progress')
+  expect(mine).toHaveTextContent('Faculty SupervisorDr Faculty')
+  expect(mine).toHaveTextContent('2 item(s) overdue')
+  expect(within(mine).getByRole('link', { name: 'Open internship' })).toHaveAttribute('href', '/internships/9')
+  // no scholarship application yet
+  expect(await screen.findByRole('region', { name: 'Your scholarship' })).toHaveTextContent('not applied')
 })
 
 

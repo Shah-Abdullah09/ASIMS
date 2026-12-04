@@ -19,7 +19,8 @@ internship reports with CSV export and company merging.
 
 **Interface:** one layout for every role: a sidebar showing only the pages the role may open (a drawer on tablets
 and phones), a top bar with notifications and the account menu, and a dashboard with the work waiting for the role
-in both modules. Light and dark themes follow the device setting; pages print without the navigation.
+in both modules. One white-and-blue theme (Air University blue #2086BF on white), also on devices set to dark mode;
+pages print without the navigation.
 
 ## Stack
 - Backend: Django 5 + Django REST Framework, JWT (SimpleJWT), PostgreSQL; ReportLab (letters as PDF);
@@ -66,9 +67,9 @@ cd frontend
 npm install
 npm run dev      # http://localhost:5173
 ```
-Tests: `npm test` (unit), `npm run e2e` (the scholarship and internship chains and the main screens at phone size,
-in Chrome on a throwaway database; screenshots in `frontend/e2e/screenshots/` and its `internship/` and `mobile/`
-folders). On Windows run `npm test`
+Tests: `npm test` (unit), `npm run e2e` (the scholarship and internship chains, the main screens at phone size and the
+theme on a device set to dark mode, in Chrome on a throwaway database; screenshots in `frontend/e2e/screenshots/`
+and its `internship/`, `mobile/` and `theme/` folders). On Windows run `npm test`
 from a path with an upper-case drive letter (`D:\...`): Vitest fails to start from `d:\...`.
 
 ## Accounts

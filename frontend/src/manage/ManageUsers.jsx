@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'
+import { ActiveChip } from '../common/Chips.jsx'
 import { DEPARTMENT_ROLES, ROLE_LABELS } from '../roles.js'
 
 const fieldErrors = (err) => (err?.data && typeof err.data === 'object'
@@ -82,7 +83,7 @@ function UserRow({ user, departments, programs, onSaved }) {
         <>
           <td>{ROLE_LABELS[user.role]}</td>
           <td>{deptName || '—'}{programName && <><br /><span className="field-hint">{programName}</span></>}</td>
-          <td>{user.is_active ? 'Active' : 'Deactivated'}</td>
+          <td><ActiveChip active={user.is_active} off="Deactivated" /></td>
           <td>
             <button type="button" className="secondary" onClick={() => { setEditing(true); setNote('') }}>Edit</button>{' '}
             {user.role !== 'student' && user.is_active && (

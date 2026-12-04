@@ -1,47 +1,55 @@
 /* ASIMS design tokens, base styles and the application shell (sidebar, top bar, sign-in pages).
-   --brand #2086BF is the Air University logo blue (4.0:1 on white): bars, borders, large text and icons only.
+   One white-and-blue theme for every screen and device (no dark variant: the browser's dark setting is ignored).
+   --brand #2086BF is the Air University logo blue (4.0:1 on white): bars, borders, active items, icons, large text.
    --accent #1A6FA0 is its deeper shade (5.5:1 on white) for links, small blue text and buttons.
    Component styles are in common/pages.css. */
 :root {
+  /* university blue */
   --brand: #2086bf;
   --brand-ink: #ffffff;
   --accent: #1a6fa0;
   --accent-bg: rgba(32, 134, 191, 0.08);
-  --accent-border: rgba(32, 134, 191, 0.45);
+  --accent-border: rgba(32, 134, 191, 0.4);
   --button-bg: #1a6fa0;
   --button-bg-hover: #145a82;
   --focus: #145a82;
 
-  --text: #4a5868;
-  --text-h: #132235;
-  --muted: #64748b;
-  --bg: #ffffff;
-  --page-tint: #f3f6f9;
-  --border: #dde5ed;
-  --border-strong: #c6d3e0;
-  --code-bg: #f1f5f9;
+  /* surfaces and text */
+  --bg: #ffffff;            /* cards, sidebar, top bar */
+  --page-tint: #f7f9fc;     /* the page behind the cards, table headers */
   --field-bg: #ffffff;
   --sidebar-bg: #ffffff;
+  --code-bg: #f1f5f9;
+  --text: #1f2937;
+  --text-h: #1f2937;
+  --muted: #64748b;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
 
+  /* status colours: green approved/completed, red rejected, orange pending/needs attention, blue in progress,
+     gray draft/inactive */
   --ok: #067647;
   --ok-bg: #ecfdf3;
   --error: #b42318;
   --error-bg: #fef3f2;
-  --warn-text: #8a4b00;
-  --warn-bg: #fff6e5;
+  --warn-text: #b54708;
+  --warn-bg: #fffaeb;
+  --warn-border: #fedf89;
   --info-bg: #eaf4fb;
+  --neutral: #475467;
+  --neutral-bg: #f2f4f7;
 
   --radius: 10px;
   --radius-sm: 6px;
-  --shadow: 0 1px 2px rgba(16, 34, 54, 0.06), 0 1px 3px rgba(16, 34, 54, 0.04);
-  --shadow-lg: 0 10px 30px -10px rgba(16, 34, 54, 0.25);
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.04);
+  --shadow-lg: 0 12px 28px -10px rgba(16, 24, 40, 0.18);
   --sidebar-w: 248px;
 
   --sans: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --mono: ui-monospace, Consolas, monospace;
 
   font: 15px/1.5 var(--sans);
-  color-scheme: light dark;
+  color-scheme: light;      /* native controls (lists, date pickers, scroll bars) stay light too */
   color: var(--text);
   background: var(--page-tint);
   font-synthesis: none;
@@ -49,37 +57,7 @@
   -webkit-font-smoothing: antialiased;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --accent: #7cc4ec;
-    --accent-bg: rgba(124, 196, 236, 0.12);
-    --accent-border: rgba(124, 196, 236, 0.5);
-    --button-bg: #1a6fa0;
-    --button-bg-hover: #2086bf;
-    --focus: #7cc4ec;
-    --text: #b8c6d4;
-    --text-h: #eef4f9;
-    --muted: #94a3b8;
-    --bg: #121d29;
-    --page-tint: #0b131c;
-    --border: #243546;
-    --border-strong: #33495e;
-    --code-bg: #1a2938;
-    --field-bg: #0f1923;
-    --sidebar-bg: #0f1923;
-    --ok: #75e0a7;
-    --ok-bg: rgba(117, 224, 167, 0.1);
-    --error: #fda29b;
-    --error-bg: rgba(253, 162, 155, 0.1);
-    --warn-text: #fec84b;
-    --warn-bg: rgba(254, 200, 75, 0.12);
-    --info-bg: rgba(124, 196, 236, 0.1);
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow-lg: 0 10px 30px -10px rgba(0, 0, 0, 0.7);
-  }
-}
-
-body { margin: 0; min-width: 320px; }
+body { margin: 0; min-width: 320px; background: var(--page-tint); color: var(--text); }
 h1, h2, h3 { color: var(--text-h); font-weight: 600; }
 h1 { font-size: 26px; line-height: 1.25; letter-spacing: -0.3px; }
 h2 { font-size: 19px; line-height: 1.3; }
@@ -137,7 +115,6 @@ code { font-family: var(--mono); font-size: 13px; padding: 2px 6px; border-radiu
   position: absolute; top: 3px; right: 1px; min-width: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px;
   background: var(--error); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
 }
-@media (prefers-color-scheme: dark) { .bell-count { color: #3a0d09; } }
 .content { flex: 1; width: 100%; max-width: 1240px; margin: 0 auto; box-sizing: border-box; }
 
 .user-menu { position: relative; }
@@ -173,7 +150,7 @@ code { font-family: var(--mono); font-size: 13px; padding: 2px 6px; border-radiu
     box-shadow: var(--shadow-lg);
   }
   .drawer-open .sidebar { transform: none; visibility: visible; }
-  .drawer-backdrop { position: fixed; inset: 0; z-index: 35; background: rgba(9, 20, 32, 0.45); }
+  .drawer-backdrop { position: fixed; inset: 0; z-index: 35; background: rgba(15, 23, 42, 0.4); }
   .menu-toggle { display: inline-flex; }
   .topbar { padding: 0 12px; }
 }

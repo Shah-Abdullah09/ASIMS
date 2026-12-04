@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'
+import { ActiveChip } from '../common/Chips.jsx'
 import { day, todayIso, when } from '../common/dates.js'
 
 const messages = (err) => (err?.data && typeof err.data === 'object'
@@ -59,7 +60,7 @@ export function ManageDepartments() {
             <tbody>
               {rows.map((d) => (
                 <tr key={d.id}>
-                  <td>{d.code}</td><td>{d.name}</td><td>{d.is_active ? 'Active' : 'Inactive'}</td>
+                  <td>{d.code}</td><td>{d.name}</td><td><ActiveChip active={d.is_active} /></td>
                   <td>
                     <button type="button" className="secondary"
                       onClick={() => call(`/admin/departments/${d.id}/`, 'PATCH', { is_active: !d.is_active })}>
@@ -112,7 +113,7 @@ export function ManagePrograms() {
             <tbody>
               {rows.map((p) => (
                 <tr key={p.id}>
-                  <td>{p.department_name}</td><td>{p.name}</td><td>{p.is_active ? 'Active' : 'Inactive'}</td>
+                  <td>{p.department_name}</td><td>{p.name}</td><td><ActiveChip active={p.is_active} /></td>
                   <td>
                     <button type="button" className="secondary"
                       onClick={() => call(`/admin/programs/${p.id}/`, 'PATCH', { is_active: !p.is_active })}>
@@ -155,7 +156,7 @@ export function ManageCycles() {
                   <td>{c.name}</td>
                   <td><input type="date" aria-label={`Opening date of ${c.name}`} value={editing.opens_on} onChange={(e) => setEditing({ ...editing, opens_on: e.target.value })} /></td>
                   <td><input type="date" aria-label={`Closing date of ${c.name}`} value={editing.closes_on} onChange={(e) => setEditing({ ...editing, closes_on: e.target.value })} /></td>
-                  <td>{c.is_active ? 'Open' : 'Closed'}</td><td>{c.applications}</td>
+                  <td><ActiveChip active={c.is_active} on="Open" off="Closed" /></td><td>{c.applications}</td>
                   <td>
                     <button type="button" onClick={async () => { if (await call(`/admin/cycles/${c.id}/`, 'PATCH', { opens_on: editing.opens_on, closes_on: editing.closes_on })) setEditing(null) }}>Save</button>{' '}
                     <button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel</button>
@@ -164,7 +165,7 @@ export function ManageCycles() {
               ) : (
                 <tr key={c.id}>
                   <td>{c.name}</td><td>{day(c.opens_on)}</td><td>{day(c.closes_on)}</td>
-                  <td>{c.is_active ? 'Open' : 'Closed'}</td><td>{c.applications}</td>
+                  <td><ActiveChip active={c.is_active} on="Open" off="Closed" /></td><td>{c.applications}</td>
                   <td>
                     <button type="button" className="secondary" onClick={() => setEditing({ id: c.id, opens_on: c.opens_on, closes_on: c.closes_on })}>Change dates</button>{' '}
                     <button type="button" className="secondary" onClick={() => call(`/admin/cycles/${c.id}/`, 'PATCH', { is_active: !c.is_active })}>

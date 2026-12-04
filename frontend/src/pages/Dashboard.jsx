@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api.js'
 import { useAuth } from '../AuthContext.jsx'
+import { StatusChip } from '../common/Chips.jsx'
 import { day, when } from '../common/dates.js'
 import Icon from '../common/icons.jsx'
 import { StatTiles } from '../common/ReportParts.jsx'
@@ -17,8 +18,6 @@ function useSummary(path) {
   }, [path])
   return data
 }
-
-const Chip = ({ status, label }) => <span className={`chip chip-${status}`}>{label}</span>
 
 /** A staff member's counts for one module; each count opens the queue at that stage. */
 function WorkPanel({ title, data, queue, open }) {
@@ -49,7 +48,7 @@ function ScholarshipCard({ data }) {
         </>
       ) : (
         <>
-          <p className="summary-title">Application {app.cycle} <Chip status={app.status} label={app.status_label} /></p>
+          <p className="summary-title">Application {app.cycle} <StatusChip status={app.status} label={app.status_label} /></p>
           {app.status === 'returned' && <p className="notice">Returned for corrections: correct and resubmit it.</p>}
           {app.status === 'draft' && <p className="field-hint">Not submitted yet: finish the form and submit it.</p>}
           <Link className="button" to={editable ? '/scholarships' : `/scholarships/${app.id}/status`}>
@@ -74,7 +73,7 @@ function InternshipCard({ data }) {
         </>
       ) : (
         <>
-          <p className="summary-title">{mine.reference} <Chip status={mine.status} label={mine.status_label} /></p>
+          <p className="summary-title">{mine.reference} <StatusChip status={mine.status} label={mine.status_label} /></p>
           <dl className="facts">
             <div><dt>Company</dt><dd>{mine.company || '—'}</dd></div>
             <div><dt>Faculty Supervisor</dt><dd>{mine.supervisor || 'Not assigned yet'}</dd></div>
